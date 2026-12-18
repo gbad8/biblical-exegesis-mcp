@@ -19,7 +19,7 @@ builder.Services
         options.ServerInfo = new()
         {
             Name = "biblical-exegesis-mcp",
-            Version = "2.0.0"
+            Version = "2.2.0"
         };
     })
     .WithHttpTransport(options =>
@@ -71,7 +71,11 @@ app.MapGet("/health", async (ExegesisRepository repo, CancellationToken ct) =>
                 bdbEntries = status.BdbCount,
                 tagntTokens = status.TagntTokenCount,
                 f35Tokens = status.F35TokenCount,
-                otTokens = status.OtTokenCount
+                otTokens = status.OtTokenCount,
+                crossReferences = status.CrossReferencesCount,
+                biblicalEntities = status.BiblicalEntitiesCount,
+                lxxVerses = status.LxxVersesCount,
+                versificationMappings = status.VersificationMappingsCount
             },
             sources = status.Sources
         }, statusCode: ready ? StatusCodes.Status200OK : StatusCodes.Status503ServiceUnavailable);

@@ -73,6 +73,11 @@ Console.WriteLine("[ETL] Limpando tabelas para recarga limpa e transacional...")
 await conn.ExecuteAsync(
     """
     TRUNCATE TABLE
+        versification_map,
+        lxx_verses,
+        entity_references,
+        biblical_entities,
+        cross_references,
         ot_tokens,
         f35_tokens,
         f35_verses,
@@ -87,13 +92,13 @@ await conn.ExecuteAsync(
     """,
     transaction: tx);
 
-// Seed all 66 Bible books (OT + NT)
+// Seed all Bible books (66 protocanonical OT+NT + 16 deuterocanonical LXX)
 foreach (var b in BibleBookCatalog.AllBooks)
 {
     await conn.ExecuteAsync(
         """
-        INSERT INTO bible_books (book_id, osis_code, usfm_code, name_en, name_pt, aliases, testament)
-        VALUES (@BookId, @OsisCode, @UsfmCode, @NameEn, @NamePt, @Aliases, @Testament);
+        INSERT INTO bible_books (book_id, osis_code, usfm_code, name_en, name_pt, aliases, testament, canon)
+        VALUES (@BookId, @OsisCode, @UsfmCode, @NameEn, @NamePt, @Aliases, @Testament, @Canon);
         """,
         b, transaction: tx);
 }
@@ -452,6 +457,172 @@ if (totalOtTokens < 300000)
     throw new InvalidOperationException($"Sanity check falhou: apenas {totalOtTokens:N0} tokens TAHOT (esperado >= 300.000 palavras massoréticas).");
 Console.WriteLine($"[ETL]   -> Total TAHOT: {totalOtTokens:N0} tokens.");
 
+// 3b. Streaming OpenBible.info Cross-References (CC BY 4.0)
+Console.WriteLine("[ETL] Streaming OpenBible.info Cross-References (CC BY 4.0) para cross_references...");
+int totalCrossRefs = 0;
+await using (var writer = await conn.BeginBinaryImportAsync(
+    """
+    COPY cross_references (
+        from_book_id, from_chapter, from_verse,
+        to_book_id, to_chapter, to_verse_start, to_verse_end, votes
+    ) FROM STDIN (FORMAT BINARY)
+    """))
+{
+    foreach (var xr in CrossReferenceParser.StreamFromZip(downloaded["openbible_cross_references"].LocalPath))
+    {
+        await writer.StartRowAsync();
+        await writer.WriteAsync(xr.FromBookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.FromChapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.FromVerse, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.ToBookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.ToChapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.ToVerseStart, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.ToVerseEnd, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(xr.Votes, NpgsqlDbType.Integer);
+        totalCrossRefs++;
+    }
+    await writer.CompleteAsync();
+}
+if (totalCrossRefs < 300000)
+    throw new InvalidOperationException($"Sanity check falhou: apenas {totalCrossRefs:N0} referências cruzadas.");
+Console.WriteLine($"[ETL]   -> {totalCrossRefs:N0} referências cruzadas carregadas.");
+
+// 3c. Parse & COPY STEPBible TIPNR (People, Places, Other — CC BY 4.0)
+Console.WriteLine("[ETL] Parseando e carregando STEPBible TIPNR (Pessoas, Lugares e Genealogias — CC BY 4.0)...");
+var (tipnrEntities, tipnrRefs) = TipnrParser.ParseFile(downloaded["stepbible_tipnr"].LocalPath);
+if (tipnrEntities.Count < 2500)
+    throw new InvalidOperationException($"Sanity check falhou: apenas {tipnrEntities.Count:N0} entidades TIPNR.");
+int tipnrEntityCount = tipnrEntities.Count;
+int tipnrRefCount = tipnrRefs.Count;
+Console.WriteLine($"[ETL]   -> {tipnrEntityCount:N0} entidades TIPNR e {tipnrRefCount:N0} vínculos versículo-entidade.");
+
+await using (var writer = await conn.BeginBinaryImportAsync(
+    """
+    COPY biblical_entities (
+        entity_id, unique_name, display_name, display_name_norm, category, entity_type,
+        unified_strong, all_strongs, original_forms, description, tribe_or_area,
+        parents, siblings, partners, offspring, founder_or_origin, inhabitants,
+        google_map_url, briefest, brief, short_bio, article, total_refs
+    ) FROM STDIN (FORMAT BINARY)
+    """))
+{
+    foreach (var e in tipnrEntities)
+    {
+        await writer.StartRowAsync();
+        await writer.WriteAsync(e.EntityId, NpgsqlDbType.Integer);
+        await writer.WriteAsync(e.UniqueName, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.DisplayName, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.DisplayNameNorm, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Category, NpgsqlDbType.Varchar);
+        await writer.WriteAsync(e.EntityType, NpgsqlDbType.Varchar);
+        await writer.WriteAsync(e.UnifiedStrong, NpgsqlDbType.Varchar);
+        await writer.WriteAsync(e.AllStrongs, NpgsqlDbType.Array | NpgsqlDbType.Varchar);
+        await writer.WriteAsync(e.OriginalForms, NpgsqlDbType.Array | NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Description, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.TribeOrArea, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Parents, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Siblings, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Partners, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Offspring, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.FounderOrOrigin, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Inhabitants, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.GoogleMapUrl, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Briefest, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Brief, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.ShortBio, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.Article, NpgsqlDbType.Text);
+        await writer.WriteAsync(e.TotalRefs, NpgsqlDbType.Integer);
+    }
+    await writer.CompleteAsync();
+}
+
+await using (var writer = await conn.BeginBinaryImportAsync(
+    """
+    COPY entity_references (
+        entity_id, book_id, chapter, verse, dstrong
+    ) FROM STDIN (FORMAT BINARY)
+    """))
+{
+    foreach (var r in tipnrRefs)
+    {
+        await writer.StartRowAsync();
+        await writer.WriteAsync(r.EntityId, NpgsqlDbType.Integer);
+        await writer.WriteAsync(r.BookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(r.Chapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(r.Verse, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(r.DStrong, NpgsqlDbType.Varchar);
+    }
+    await writer.CompleteAsync();
+}
+tipnrEntities.Clear();
+tipnrRefs.Clear();
+GC.Collect();
+
+// 3d. Parse & COPY Brenton Greek Septuagint (Public Domain) + STEPBible TVTMS Versification (CC BY 4.0)
+Console.WriteLine("[ETL] Parseando Septuaginta Grega (eBible grcbrent_vpl.zip — Domínio Público)...");
+var lxxVerses = LxxBrentonParser.ParseFromZip(downloaded["ebible_grcbrent"].LocalPath);
+if (lxxVerses.Count < 25000)
+    throw new InvalidOperationException($"Sanity check falhou: apenas {lxxVerses.Count:N0} versos LXX.");
+int lxxVerseCount = lxxVerses.Count;
+int lxxProtoCount = lxxVerses.Count(v => v.Canon == "protocanonical");
+int lxxDeuteroCount = lxxVerseCount - lxxProtoCount;
+Console.WriteLine($"[ETL]   -> {lxxVerseCount:N0} versos LXX (protocanônicos={lxxProtoCount:N0}, deuterocanônicos={lxxDeuteroCount:N0}).");
+
+var existingLxxSet = new HashSet<(short BookId, short Chapter, short Verse)>(lxxVerses.Count);
+await using (var writer = await conn.BeginBinaryImportAsync(
+    """
+    COPY lxx_verses (
+        book_id, chapter, verse, lxx_ref, verse_text, text_normalized, canon
+    ) FROM STDIN (FORMAT BINARY)
+    """))
+{
+    foreach (var v in lxxVerses)
+    {
+        existingLxxSet.Add((v.BookId, v.Chapter, v.Verse));
+        await writer.StartRowAsync();
+        await writer.WriteAsync(v.BookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(v.Chapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(v.Verse, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(v.LxxRef, NpgsqlDbType.Varchar);
+        await writer.WriteAsync(v.VerseText, NpgsqlDbType.Text);
+        await writer.WriteAsync(v.TextNormalized, NpgsqlDbType.Text);
+        await writer.WriteAsync(v.Canon, NpgsqlDbType.Varchar);
+    }
+    await writer.CompleteAsync();
+}
+lxxVerses.Clear();
+GC.Collect();
+
+Console.WriteLine("[ETL] Parseando mapeamento de versificação STEPBible TVTMS (Standard <-> LXX Brenton)...");
+var vmapEntries = TvtmsVersificationParser.ParseFile(downloaded["stepbible_tvtms"].LocalPath, existingLxxSet);
+int vmapCount = vmapEntries.Count;
+Console.WriteLine($"[ETL]   -> {vmapCount:N0} deslocamentos de versificação Standard <-> LXX mapeados.");
+
+await using (var writer = await conn.BeginBinaryImportAsync(
+    """
+    COPY versification_map (
+        std_book_id, std_chapter, std_verse,
+        lxx_book_id, lxx_chapter, lxx_verse, note
+    ) FROM STDIN (FORMAT BINARY)
+    """))
+{
+    foreach (var vm in vmapEntries)
+    {
+        await writer.StartRowAsync();
+        await writer.WriteAsync(vm.StdBookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.StdChapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.StdVerse, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.LxxBookId, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.LxxChapter, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.LxxVerse, NpgsqlDbType.Smallint);
+        await writer.WriteAsync(vm.Note, NpgsqlDbType.Text);
+    }
+    await writer.CompleteAsync();
+}
+vmapEntries.Clear();
+existingLxxSet.Clear();
+GC.Collect();
+
 // 4. Populate FTS search_vector and occurrence counters (NT + OT)
 Console.WriteLine("[ETL] Atualizando search_vector e contadores de ocorrências (F35, TR, Byz, NA28, MT)...");
 await conn.ExecuteAsync(
@@ -551,7 +722,11 @@ var auditRows = new List<(string Name, int Count, string? Notes)>
     ("openscriptures_hebrew_strong", strongHebrewCount, null),
     ("openscriptures_lexical_index", lexicalIndexCount, null),
     ("openscriptures_bdb", bdbCount, null),
-    ("stepbible_tbesh", tbeshCount, "CC BY 4.0 metadata only (dStrong/lemma/translit/morph/gloss)")
+    ("stepbible_tbesh", tbeshCount, "CC BY 4.0 metadata only (dStrong/lemma/translit/morph/gloss)"),
+    ("openbible_cross_references", totalCrossRefs, "OpenBible.info CC BY 4.0 (verse pairs + votes only)"),
+    ("stepbible_tipnr", tipnrEntityCount, $"CC BY 4.0; entity_references={tipnrRefCount}"),
+    ("ebible_grcbrent", lxxVerseCount, $"Public Domain; protocanonical={lxxProtoCount}; deuterocanonical={lxxDeuteroCount}"),
+    ("stepbible_tvtms", vmapCount, "CC BY 4.0 Standard <-> LXX Brenton versification map")
 };
 foreach (var (name, cnt) in tahotCounts)
     auditRows.Add((name, cnt, null));

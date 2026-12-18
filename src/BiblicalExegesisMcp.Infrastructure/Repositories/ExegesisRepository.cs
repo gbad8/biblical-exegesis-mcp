@@ -16,6 +16,10 @@ public sealed record HealthStatus(
     int TagntTokenCount,
     int F35TokenCount,
     int OtTokenCount,
+    int CrossReferencesCount,
+    int BiblicalEntitiesCount,
+    int LxxVersesCount,
+    int VersificationMappingsCount,
     IReadOnlyList<EtlAuditRow> Sources);
 
 public sealed class EtlAuditRow
@@ -35,6 +39,10 @@ internal sealed class HealthCountsRow
     public int Nt { get; set; }
     public int F35 { get; set; }
     public int Ot { get; set; }
+    public int Xref { get; set; }
+    public int Ent { get; set; }
+    public int Lxx { get; set; }
+    public int Vmap { get; set; }
 }
 
 public sealed partial class ExegesisRepository
@@ -71,7 +79,11 @@ public sealed partial class ExegesisRepository
                 (SELECT COUNT(*)::int FROM lexicon_bdb)          AS bdb,
                 (SELECT COUNT(*)::int FROM nt_tokens)            AS nt,
                 (SELECT COUNT(*)::int FROM f35_tokens)           AS f35,
-                (SELECT COUNT(*)::int FROM ot_tokens)            AS ot;
+                (SELECT COUNT(*)::int FROM ot_tokens)            AS ot,
+                (SELECT COUNT(*)::int FROM cross_references)     AS xref,
+                (SELECT COUNT(*)::int FROM biblical_entities)    AS ent,
+                (SELECT COUNT(*)::int FROM lxx_verses)           AS lxx,
+                (SELECT COUNT(*)::int FROM versification_map)    AS vmap;
             """);
 
         var sources = (await conn.QueryAsync<EtlAuditRow>(
@@ -90,6 +102,10 @@ public sealed partial class ExegesisRepository
             TagntTokenCount: counts.Nt,
             F35TokenCount: counts.F35,
             OtTokenCount: counts.Ot,
+            CrossReferencesCount: counts.Xref,
+            BiblicalEntitiesCount: counts.Ent,
+            LxxVersesCount: counts.Lxx,
+            VersificationMappingsCount: counts.Vmap,
             Sources: sources);
     }
 

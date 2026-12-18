@@ -26,9 +26,11 @@ public sealed record BibleBook(
     string NameEn,
     string NamePt,
     string[] Aliases,
-    string Testament = "NT")
+    string Testament = "NT",
+    string Canon = "protocanonical")
 {
     public bool IsOldTestament => string.Equals(Testament, "OT", StringComparison.OrdinalIgnoreCase);
+    public bool IsDeuterocanonical => string.Equals(Canon, "deuterocanonical", StringComparison.OrdinalIgnoreCase);
 }
 
 public sealed record BibleReference(
@@ -411,3 +413,137 @@ public sealed record VocabularyStatsResult(
     int TotalTokens,
     int DistinctLemmas,
     IReadOnlyList<VocabularyEntryRow> Entries);
+
+// --- Bloco 2: Cross-References, TIPNR Entities, LXX & Versification ---
+
+public sealed class CrossReferenceRow
+{
+    public short FromBookId { get; set; }
+    public short FromChapter { get; set; }
+    public short FromVerse { get; set; }
+    public short ToBookId { get; set; }
+    public short ToChapter { get; set; }
+    public short ToVerseStart { get; set; }
+    public short ToVerseEnd { get; set; }
+    public int Votes { get; set; }
+}
+
+public sealed record CrossReferenceItem(
+    string SourceRefPt,
+    string TargetRefPt,
+    string TargetTestament,
+    int Votes,
+    string? OriginalText,
+    string? EditionLabel);
+
+public sealed record CrossReferenceResult(
+    BibleReference SourceReference,
+    int MinVotes,
+    string Direction,
+    int TotalFound,
+    IReadOnlyList<CrossReferenceItem> Items);
+
+public sealed class BiblicalEntity
+{
+    public int EntityId { get; set; }
+    public string UniqueName { get; set; } = string.Empty;
+    public string DisplayName { get; set; } = string.Empty;
+    public string DisplayNameNorm { get; set; } = string.Empty;
+    public string Category { get; set; } = "PERSON";
+    public string? EntityType { get; set; }
+    public string? UnifiedStrong { get; set; }
+    public string[] AllStrongs { get; set; } = [];
+    public string[] OriginalForms { get; set; } = [];
+    public string? Description { get; set; }
+    public string? TribeOrArea { get; set; }
+    public string? Parents { get; set; }
+    public string? Siblings { get; set; }
+    public string? Partners { get; set; }
+    public string? Offspring { get; set; }
+    public string? FounderOrOrigin { get; set; }
+    public string? Inhabitants { get; set; }
+    public string? GoogleMapUrl { get; set; }
+    public string? Briefest { get; set; }
+    public string? Brief { get; set; }
+    public string? ShortBio { get; set; }
+    public string? Article { get; set; }
+    public int TotalRefs { get; set; }
+}
+
+public sealed class EntityReferenceRow
+{
+    public int EntityId { get; set; }
+    public short BookId { get; set; }
+    public short Chapter { get; set; }
+    public short Verse { get; set; }
+    public string? DStrong { get; set; }
+}
+
+public sealed record EntityDetailView(
+    BiblicalEntity Entity,
+    IReadOnlyList<string> SampleReferencesPt);
+
+public sealed record EntityLookupResult(
+    string QueryDescription,
+    string? ResolvedAliasNote,
+    int TotalMatched,
+    IReadOnlyList<EntityDetailView> Entities);
+
+public sealed class LxxVerse
+{
+    public short BookId { get; set; }
+    public short Chapter { get; set; }
+    public short Verse { get; set; }
+    public string LxxRef { get; set; } = string.Empty;
+    public string VerseText { get; set; } = string.Empty;
+    public string TextNormalized { get; set; } = string.Empty;
+    public string Canon { get; set; } = "protocanonical";
+}
+
+public sealed class VersificationMapEntry
+{
+    public short StdBookId { get; set; }
+    public short StdChapter { get; set; }
+    public short StdVerse { get; set; }
+    public short LxxBookId { get; set; }
+    public short LxxChapter { get; set; }
+    public short LxxVerse { get; set; }
+    public string? Note { get; set; }
+}
+
+public sealed record LxxLexiconLink(
+    string GreekWord,
+    string StrongCode,
+    string Lemma,
+    string? ShortGloss,
+    string? LxxHebrewEquivalents);
+
+public sealed record LxxComparisonVerse(
+    short StdChapter,
+    short StdVerse,
+    string StdRefPt,
+    string? LxxRefDisplay,
+    bool HasVersificationShift,
+    string? VersificationNote,
+    string? LxxGreekText,
+    string? MtHebrewText,
+    IReadOnlyList<LxxLexiconLink> LexiconLinks);
+
+public sealed record LxxComparisonResult(
+    BibleReference Reference,
+    bool CompareMt,
+    IReadOnlyList<LxxComparisonVerse> Verses);
+
+public sealed record LxxSearchMatch(
+    string LxxRefPt,
+    string? StdRefPt,
+    string Canon,
+    string HighlightedGreekText);
+
+public sealed record LxxSearchResult(
+    string Query,
+    string NormalizedQuery,
+    bool IncludeDeuterocanonical,
+    int TotalMatches,
+    IReadOnlyList<BookCountRow> BookDistribution,
+    IReadOnlyList<LxxSearchMatch> Matches);

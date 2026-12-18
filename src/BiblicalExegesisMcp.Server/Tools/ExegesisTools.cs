@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using BiblicalExegesisMcp.Domain.Models;
 using BiblicalExegesisMcp.Domain.References;
 using BiblicalExegesisMcp.Infrastructure.Repositories;
 using BiblicalExegesisMcp.Server.Formatting;
@@ -185,5 +186,99 @@ public sealed class ExegesisTools
         {
             return $"Erro de parâmetro: {ex.Message}";
         }
+    }
+
+    [McpServerTool(Name = "get_cross_references")]
+    [Description("Retorna referências cruzadas ranqueadas por relevância (OpenBible.info / Treasury of Scripture Knowledge, CC BY 4.0) para um versículo ou faixa (até 5 versos), com filtro opcional de direção (ex: citações/alusões do AT no NT) e exibição do texto original (TM / Família 35).")]
+    public async Task<string> GetCrossReferencesAsync(
+        [Description("Referência em PT ou EN (ex: 'Gn 1:1', 'Is 53:5', 'Jo 1:1', 'Sl 22:1-2').")] string reference,
+        [Description("Pontuação mínima de votos comunitários (padrão 1; use 10+ para conexões principais ou 0 para todas).")] int min_votes = 1,
+        [Description("Direção do destino: 'all' (toda a Bíblia — padrão), 'ot_only' (somente AT) ou 'nt_only' (somente NT).")] string direction = "all",
+        [Description("Quantidade máxima de referências retornadas (1 a 60, padrão 20).")] int limit = 20,
+        [Description("Se true (padrão), inclui o texto original (TM no AT, Família 35 ou edição escolhida no NT) de cada referência cruzada.")] bool include_original_text = true,
+        [Description("Edição do NT quando include_original_text=true: 'f35' (padrão), 'tr', 'byz', 'na28', 'sbl'.")] string? edition = null,
+        CancellationToken ct = default)
+    {
+        var (parsedRef, error) = ReferenceParser.Parse(reference);
+        if (error is not null || parsedRef is null)
+            return $"Referência inválida: {error}";
+
+        if (parsedRef.EndVerse - parsedRef.StartVerse + 1 > 5)
+            return "Por favor, informe no máximo 5 versículos por consulta em `get_cross_references`.";
+
+        BibleEdition? ntOverride = string.IsNullOrWhiteSpace(edition) ? null : ReferenceParser.ParseEdition(edition);
+        var result = await _repository.GetCrossReferencesAsync(
+            parsedRef, min_votes, direction, limit, include_original_text, ntOverride, ct);
+        return MarkdownFormatter.FormatCrossReferences(result);
+    }
+
+    [McpServerTool(Name = "lookup_entity")]
+    [Description("Consulta pessoas, lugares, povos, genealogias e entidades bíblicas no STEPBible TIPNR (CC BY 4.0). Desambigua homônimos (ex: vários 'Tiagos', 'Marias', 'Herodes'), exibe pais/irmãos/cônjuges/filhos, Strongs, formas originais, biografia e referências. Também lista todas as entidades mencionadas em um versículo específico.")]
+    public async Task<string> LookupEntityAsync(
+        [Description("Nome em português ou inglês ('Moisés', 'Tiago', 'Belém', 'Aaron', 'Herod'), código Strong ('H0175', 'G2424') ou forma hebraica/grega. Opcional se verse_reference for informado.")] string? query = null,
+        [Description("Filtro de categoria: 'all' (padrão), 'PERSON', 'PLACE' ou 'OTHER'.")] string category = "all",
+        [Description("Opcional: referência de versículo (ex: 'Mt 2:1', 'Gn 14:18') para listar todas as pessoas e lugares citados na passagem.")] string? verse_reference = null,
+        [Description("Se true (padrão), inclui lista de referências bíblicas onde a entidade ocorre.")] bool include_references = true,
+        [Description("Máximo de referências exibidas por entidade (1 a 60, padrão 25).")] int ref_limit = 25,
+        CancellationToken ct = default)
+    {
+        BibleReference? parsedVerse = null;
+        if (!string.IsNullOrWhiteSpace(verse_reference))
+        {
+            var (vRef, err) = ReferenceParser.Parse(verse_reference);
+            if (err is not null || vRef is null)
+                return $"Referência inválida em `verse_reference`: {err}";
+            parsedVerse = vRef;
+        }
+        else if (string.IsNullOrWhiteSpace(query))
+        {
+            return "Informe `query` (nome, Strong ou termo original) ou `verse_reference` (ex: 'Mt 2:1').";
+        }
+
+        var result = await _repository.LookupEntityAsync(query, category, parsedVerse, include_references, ref_limit, ct: ct);
+        return MarkdownFormatter.FormatEntityLookup(result);
+    }
+
+    [McpServerTool(Name = "get_lxx_verse")]
+    [Description("Retorna o texto grego da Septuaginta (LXX — Brenton/Vaticanus, Domínio Público) para qualquer passagem do AT (incluindo deuterocanônicos da LXX), com mapeamento automático de versificação TVTMS (ex: Sl 23:1 TM ↔ Sl 22:1 LXX; Jr 31:31 ↔ Jr 38:31), comparação lado a lado com o Texto Massorético e ponte lexical com equivalentes hebraicos do Abbott-Smith.")]
+    public async Task<string> GetLxxVerseAsync(
+        [Description("Referência do AT (ou livro deuterocanônico da LXX) em PT ou EN (ex: 'Is 7:14', 'Sl 23:1-3', 'Jr 31:31', 'Sabedoria 2:12').")] string reference,
+        [Description("Se true (padrão), exibe o Texto Massorético (Hebraico) lado a lado para livros protocanônicos.")] bool compare_mt = true,
+        [Description("Se true (padrão), inclui ponte lexical determinística das palavras gregas da LXX para Strong + equivalentes hebraicos LXX do Abbott-Smith.")] bool include_lexicon_links = true,
+        CancellationToken ct = default)
+    {
+        var (parsedRef, error) = ReferenceParser.Parse(reference);
+        if (error is not null || parsedRef is null)
+            return $"Referência inválida: {error}";
+
+        if (!parsedRef.Book.IsOldTestament)
+            return $"A Septuaginta (LXX) cobre o Antigo Testamento e livros deuterocanônicos do Segundo Templo; '{parsedRef.Book.NamePt}' pertence ao Novo Testamento (use `parse_verse`).";
+
+        var result = await _repository.GetLxxVerseAsync(parsedRef, compare_mt, include_lexicon_links, ct);
+        return MarkdownFormatter.FormatLxxComparison(result);
+    }
+
+    [McpServerTool(Name = "search_lxx")]
+    [Description("Busca palavras ou expressões gregas (com ou sem acentos/diacríticos) na Septuaginta Grega (LXX — Brenton, Domínio Público), exibindo destaque em negrito e referência paralela no Texto Massorético quando a versificação diverge.")]
+    public async Task<string> SearchLxxAsync(
+        [Description("Palavra ou expressão em grego (ex: 'παρθενος', 'διαθηκην καινην', 'εκκλησια', 'ελεος').")] string query,
+        [Description("Filtro opcional por livro em PT ou EN (ex: 'Is', 'Sl', 'Gn', 'Sabedoria').")] string? book = null,
+        [Description("Se false (padrão), busca apenas nos 39 livros protocanônicos do AT. Defina true para incluir os 16 livros deuterocanônicos/apócrifos da LXX.")] bool include_deuterocanonical = false,
+        [Description("Resultados por página (1 a 60, padrão 25).")] int limit = 25,
+        [Description("Deslocamento para paginação (padrão 0).")] int offset = 0,
+        CancellationToken ct = default)
+    {
+        BibleBook? bookFilter = null;
+        if (!string.IsNullOrWhiteSpace(book))
+        {
+            bookFilter = BibleBookCatalog.FindByAlias(book);
+            if (bookFilter is null)
+                return $"Livro não reconhecido: '{book}'.";
+            if (!bookFilter.IsOldTestament)
+                return $"'{bookFilter.NamePt}' pertence ao Novo Testamento; `search_lxx` busca na Septuaginta (AT / Deuterocanônicos).";
+        }
+
+        var result = await _repository.SearchLxxAsync(query, bookFilter, include_deuterocanonical, limit, offset, ct);
+        return MarkdownFormatter.FormatLxxSearch(result, limit, offset);
     }
 }

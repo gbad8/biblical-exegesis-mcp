@@ -145,8 +145,47 @@ public static class BibleBookCatalog
             ["rev", "ap", "apc", "apoc", "revelation", "apocalipse"], "NT")
     ];
 
-    public static readonly IReadOnlyList<BibleBook> AllBooks =
+    public static readonly IReadOnlyList<BibleBook> DeuterocanonicalBooks =
+    [
+        new(67, "1Es", "1ES", "1 Esdras", "1 Esdras (LXX)",
+            ["1es", "1esd", "1 esdras", "1esdras"], "OT", "deuterocanonical"),
+        new(68, "Tob", "TOB", "Tobit", "Tobias (LXX)",
+            ["tob", "tb", "tobit", "tobias"], "OT", "deuterocanonical"),
+        new(69, "Jdt", "JDT", "Judith", "Judite (LXX)",
+            ["jdt", "judith", "judite"], "OT", "deuterocanonical"),
+        new(70, "Esg", "ESG", "Greek Esther", "Ester Grego (LXX)",
+            ["esg", "addesth", "greek esther", "ester grego"], "OT", "deuterocanonical"),
+        new(71, "Wis", "WIS", "Wisdom of Solomon", "Sabedoria (LXX)",
+            ["wis", "sb", "sab", "wisdom", "sabedoria", "wisdom of solomon"], "OT", "deuterocanonical"),
+        new(72, "Sir", "SIR", "Sirach", "Eclesiástico / Sirácida (LXX)",
+            ["sir", "eclo", "sirach", "ecclesiasticus", "eclesiastico", "siracida"], "OT", "deuterocanonical"),
+        new(73, "Bar", "BAR", "Baruch", "Baruque (LXX)",
+            ["bar", "br", "baruch", "baruque"], "OT", "deuterocanonical"),
+        new(74, "Lje", "LJE", "Letter of Jeremiah", "Carta de Jeremias (LXX)",
+            ["lje", "epjer", "letter of jeremiah", "carta de jeremias"], "OT", "deuterocanonical"),
+        new(75, "Sus", "SUS", "Susanna", "Susana (LXX)",
+            ["sus", "susanna", "susana"], "OT", "deuterocanonical"),
+        new(76, "Dag", "DAG", "Greek Daniel", "Daniel Grego (LXX)",
+            ["dag", "greek daniel", "daniel grego"], "OT", "deuterocanonical"),
+        new(77, "Bel", "BEL", "Bel and the Dragon", "Bel e o Dragão (LXX)",
+            ["bel", "bel and the dragon", "bel e o dragao"], "OT", "deuterocanonical"),
+        new(78, "Man", "MAN", "Prayer of Manasseh", "Oração de Manassés (LXX)",
+            ["man", "prman", "prayer of manasseh", "oracao de manasses"], "OT", "deuterocanonical"),
+        new(79, "1Ma", "1MA", "1 Maccabees", "1 Macabeus (LXX)",
+            ["1ma", "1mc", "1macc", "1 maccabees", "1 macabeus"], "OT", "deuterocanonical"),
+        new(80, "2Ma", "2MA", "2 Maccabees", "2 Macabeus (LXX)",
+            ["2ma", "2mc", "2macc", "2 maccabees", "2 macabeus"], "OT", "deuterocanonical"),
+        new(81, "3Ma", "3MA", "3 Maccabees", "3 Macabeus (LXX)",
+            ["3ma", "3mc", "3macc", "3 maccabees", "3 macabeus"], "OT", "deuterocanonical"),
+        new(82, "4Ma", "4MA", "4 Maccabees", "4 Macabeus (LXX)",
+            ["4ma", "4mc", "4macc", "4 maccabees", "4 macabeus"], "OT", "deuterocanonical")
+    ];
+
+    public static readonly IReadOnlyList<BibleBook> ProtocanonicalBooks =
         OldTestamentBooks.Concat(NewTestamentBooks).ToList();
+
+    public static readonly IReadOnlyList<BibleBook> AllBooks =
+        OldTestamentBooks.Concat(NewTestamentBooks).Concat(DeuterocanonicalBooks).ToList();
 
     private static readonly Dictionary<string, BibleBook> AliasLookup;
     private static readonly Dictionary<short, BibleBook> ById;

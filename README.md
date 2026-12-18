@@ -50,28 +50,48 @@ O objetivo do projeto é conectar clientes de IA (Gemini, Antigravity, Gemini CL
 - *"Quais são todos os *hapax legomena* do NT que aparecem em 1 Timóteo?"*
 - *"Liste os 20 lemas mais frequentes em João 1 (excluindo artigos, conjunções e preposições) e a densidade lexical do capítulo."*
 
-### 9. Estudos intertestamentários compostos (AT + NT)
-- *"Compare `H2617` (חֶסֶד) no BDB com `G1656` (ἔλεος) e `G5485` (χάρις) no Abbott-Smith, analisando Salmos 23:6 no Texto Massorético e Efésios 2:8–9 na Família 35."*
+### 9. Referências cruzadas e citações AT ↔ NT (`get_cross_references`)
+- *"Quais passagens do Novo Testamento fazem referência a Gênesis 1:1 ou Isaías 53:5, já exibindo o texto grego?"*
+- *"Liste as 15 principais referências cruzadas de Salmos 22:1 ordenadas por relevância."*
+
+### 10. Pessoas, lugares, genealogias e desambiguação (`lookup_entity`)
+- *"Quais são os diferentes 'Tiagos' (ou 'Marias' / 'Herodes') mencionados no Novo Testamento?"*
+- *"Mostre a genealogia completa de Arão (`H0175`), seus Strongs hebraico/grego e referências."*
+- *"Quais pessoas e lugares aparecem em Mateus 2:1?"*
+
+### 11. Septuaginta Grega (LXX) × Texto Massorético (`get_lxx_verse` e `search_lxx`)
+- *"Compare Isaías 7:14, Salmos 23:1 e Jeremias 31:31 entre o Texto Massorético (Hebraico) e a Septuaginta (Grego), ajustando automaticamente a versificação da LXX."*
+- *"Busque todas as ocorrências de `παρθένος` em Isaías na Septuaginta, ou `σοφία` incluindo os livros deuterocanônicos do Segundo Templo (Sabedoria, Eclesiástico)."*
+
+### 12. Estudos intertestamentários compostos (AT + LXX + NT)
+- *"Compare `H2617` (חֶסֶד) no BDB com `G1656` (ἔλεος) e `G5485` (χάρις) no Abbott-Smith, analisando Salmos 23:6 no Texto Massorético e na LXX, e Efésios 2:8–9 na Família 35."*
 
 ---
 
 ## Fontes de Dados Abertas e Atribuição (100% Livres)
 
-Todo o corpus (16 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.Etl/datasets.json)) é ingerido via `COPY` binário em ~36s:
+Todo o corpus (20 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.Etl/datasets.json), **100% livres de cláusulas `NC` ou `GPL`**) é ingerido via `COPY` binário em streaming:
 
 | Escopo | Dataset | Volume Ingerido | Fonte / Licença |
 | :---: | :--- | :---: | :--- |
-| **AT** | **STEPBible `TAHOT`** (4 arquivos: Gen–Mal) | 306.943 tokens (39 livros, WLC/Leningrado + 1.309 leituras *Ketiv* materializadas) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
+| **AT** | **STEPBible `TAHOT`** (4 arquivos: Gen–Mal) | 306.943 tokens (39 livros, WLC/Leningrado + 1.309 leituras *Ketiv* materializadas) | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
 | **AT** | **OpenScriptures `BrownDriverBriggs.xml` + `LexicalIndex.xml`** | 12.297 verbetes BDB completos + raízes + TWOT | [openscriptures/HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) (Domínio Público / CC BY 4.0) |
 | **AT** | **OpenScriptures `HebrewStrong.xml`** | 8.674 verbetes Strong Hebraico/Aramaico | [openscriptures/HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) (Domínio Público / CC BY 4.0) |
-| **AT** | **STEPBible `TBESH`** *(somente metadados CC BY 4.0)* | 11.682 códigos `dStrong`, glosas e transliterações | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
+| **AT** | **STEPBible `TBESH`** *(somente metadados CC BY 4.0)* | 11.682 códigos `dStrong`, glosas e transliterações | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
+| **LXX** | **Septuaginta Grega de Brenton (`grcbrent`)** | 28.280 versos (22.365 protocanônicos + 5.915 deuterocanônicos) | [eBible.org (`grcbrent`)](https://ebible.org/grcbrent/) (Domínio Público) |
+| **LXX** | **STEPBible `TVTMS`** (Versificação Standard ↔ LXX) | 4.232 mapeamentos de deslocamento (ex.: Sl 23 ↔ LXX Sl 22; Jr 31 ↔ LXX Jr 38) | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
 | **NT** | **Família 35 (`f35` — Padrão NT)** | 7.954 versos / 140.258 tokens (`99,81%` Strong/lema e `99,74%` morfologia determinística, zero alucinação) | [eBible.org (`grcf35`)](https://ebible.org/find/details.php?id=grcf35) |
-| **NT** | **STEPBible `TAGNT`** (Mat–Jhn + Act–Rev) | 145.593 tokens (`TR`, `Byz`, `NA28`, `SBL`, `WH`, `Treg`, `Tyn` com variantes de substituição materializadas) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
-| **NT** | **STEPBible `TBESG` & `TFLSJ`** | 11.035 entradas TBESG + 10.957 verbetes LSJ | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
+| **NT** | **STEPBible `TAGNT`** (Mat–Jhn + Act–Rev) | 145.593 tokens (`TR`, `Byz`, `NA28`, `SBL`, `WH`, `Treg`, `Tyn` com variantes de substituição materializadas) | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
+| **NT** | **STEPBible `TBESG` & `TFLSJ`** | 11.035 entradas TBESG + 10.957 verbetes LSJ | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
 | **NT** | **Abbott-Smith TEI XML** | 5.896 verbetes (acepções, sinônimos e equivalentes LXX) | [translatable-exegetical-tools/Abbott-Smith](https://github.com/translatable-exegetical-tools/Abbott-Smith) |
 | **NT** | **Strong's Greek XML** | 5.624 verbetes originais de Strong | [morphgnt/strongs-dictionary-xml](https://github.com/morphgnt/strongs-dictionary-xml) |
+| **AT+NT** | **OpenBible.info Cross-References** *(somente grafo de refs + votos)* | 344.799 pares de referências cruzadas (TSK + ponderação comunitária) | [OpenBible.info](https://www.openbible.info/labs/cross-references/) (CC BY 4.0) |
+| **AT+NT** | **STEPBible `TIPNR`** (Pessoas, Lugares, Genealogias) | 4.288 entidades desambiguadas + 32.072 vínculos versículo-entidade | [STEPBible/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data) (CC BY 4.0) |
 
-> **Nota de licenciamento:** Do arquivo `TBESH` extraímos exclusivamente os campos licenciados sob **CC BY 4.0** pela STEPBible (`eStrong`, `dStrong`, lema, transliteração, classe e glosa curta), ignorando a coluna de definições de terceiros e utilizando o **Brown-Driver-Briggs (BDB)** completo e aberto do `openscriptures/HebrewLexicon`.
+> **Atribuição e Licenciamento (CC BY 4.0 / Domínio Público):**
+> - Dados lexicográficos, morfológicos, de entidades (`TIPNR`) e versificação (`TVTMS`) criados por **STEPBible.org** com base no trabalho da **Tyndale House, Cambridge** ([STEPBible.github.io/STEPBible-Data](https://STEPBible.github.io/STEPBible-Data), licença **CC BY 4.0**). Do `TBESH` utilizamos exclusivamente os campos CC BY 4.0 (descartando definições de terceiros e usando o **BDB** completo da OpenScriptures).
+> - Grafo de referências cruzadas fornecido por **OpenBible.info** ([openbible.info/labs/cross-references](https://www.openbible.info/labs/cross-references/), licença **CC BY 4.0**), sem inclusão de texto ESV.
+> - Septuaginta Grega de Sir Lancelot C. L. Brenton (*Codex Vaticanus*, 1851) via **eBible.org** (**Domínio Público**).
 
 ---
 
@@ -87,6 +107,10 @@ Todo o corpus (16 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.
 | **`search_cooccurrences`** | `terms`, `window_verses=0`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Busca 2–3 Strongs ou lemas que ocorrem juntos no mesmo versículo (`0`) ou em uma janela de `±1..3` versículos, com ambos os termos em negrito. |
 | **`search_morphology`** | `pattern`, `lemma_or_strong=null`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Busca por código Robinson/OSHM (`V-APM`, `HVhp`) ou descrição gramatical em PT/EN (`"imperativo aoristo passivo"`, `"hiphil perfeito"`, `"wayyiqtol"`). |
 | **`vocabulary_stats`** | `scope`, `mode="top"`, `edition=auto`, `exclude_function_words=true`, `limit=50` | Estatísticas lexicais (densidade, total de palavras, lemas distintos), vocabulário mais frequente e **hapax legomena** (`hapax_testament` e `hapax_book`). |
+| **`get_cross_references`** | `reference`, `min_votes=1`, `direction="all"`, `limit=20`, `include_original_text=true`, `edition=auto` | Referências cruzadas ranqueadas por votos (OpenBible/TSK), com filtro `ot_only`/`nt_only` e texto original (TM / F35 / TR). |
+| **`lookup_entity`** | `query=null`, `category="all"`, `verse_reference=null`, `include_references=true`, `ref_limit=25` | Pessoas, lugares, genealogias e entidades (`TIPNR`) com desambiguação de homônimos, aliases PT→EN, busca por Strong/Hebraico/Grego ou por versículo. |
+| **`get_lxx_verse`** | `reference`, `compare_mt=true`, `include_lexicon_links=true` | Texto grego da Septuaginta (Brenton, Domínio Público) com mapeamento automático `TVTMS` (`Sl 23 ↔ Sl 22`), paralelo com o TM e ponte lexical Abbott-Smith. |
+| **`search_lxx`** | `query`, `book=null`, `include_deuterocanonical=false`, `limit=25`, `offset=0` | Busca grega sem acentos na Septuaginta (39 livros protocanônicos por padrão; opção de incluir os 16 livros deuterocanônicos da LXX). |
 
 ---
 
@@ -121,7 +145,7 @@ docker compose up -d --build mcp-server
 curl http://localhost:8080/health
 ```
 
-### Testes Unitários em Container (79 testes xUnit)
+### Testes Unitários em Container (89 testes xUnit)
 
 ```bash
 docker build -f Dockerfile.test -t biblical-exegesis-mcp-tests . && docker run --rm biblical-exegesis-mcp-tests
