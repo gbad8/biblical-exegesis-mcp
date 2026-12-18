@@ -1,8 +1,36 @@
 {$MCP_DOMAIN:localhost} {
     encode zstd gzip
 
-    # Healthcheck endpoint (public or monitorable without buffering)
-    handle /health {
+    # Security hardening headers
+    header {
+        -Server
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+    }
+
+    # Structured access log with automatic redaction of Bearer tokens and api_key query strings
+    log {
+        output stdout
+        format filter {
+            wrap json
+            fields {
+                request>headers>Authorization delete
+                request>headers>X-Api-Key delete
+                request>uri query {
+                    delete api_key
+                }
+            }
+        }
+    }
+
+    # Limit request body size against payload abuse (MCP tool/prompt JSON calls are tiny)
+    request_body {
+        max_size 256KB
+    }
+
+    # Healthcheck endpoints
+    handle /health* {
         reverse_proxy mcp-server:8080
     }
 
@@ -18,6 +46,6 @@
     }
 
     handle {
-        respond "Biblical Exegesis MCP Server (AT Massorético + NT Grego) — use /mcp or /health" 404
+        respond "Biblical Exegesis MCP Server (AT Massorético + LXX + NT Grego) — use /mcp or /health" 404
     }
 }

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using BiblicalExegesisMcp.Domain.Models;
+using BiblicalExegesisMcp.Domain.Prompts;
 using BiblicalExegesisMcp.Domain.References;
 using BiblicalExegesisMcp.Infrastructure.Repositories;
 using BiblicalExegesisMcp.Server.Formatting;
@@ -281,4 +282,13 @@ public sealed class ExegesisTools
         var result = await _repository.SearchLxxAsync(query, bookFilter, include_deuterocanonical, limit, offset, ct);
         return MarkdownFormatter.FormatLxxSearch(result, limit, offset);
     }
+
+    [McpServerTool(Name = "get_study_template")]
+    [Description("Retorna um roteiro exegético passo a passo adaptado ao alvo (ideal para Gemini Web e clientes que usam apenas Tools). Workflows: 'list', 'exegese_pericope', 'estudo_palavra', 'aparato_critico', 'panorama_entidade', 'preparo_expositivo'.")]
+    public string GetStudyTemplate(
+        [Description("Nome do roteiro: 'list' (lista opções), 'exegese_pericope', 'estudo_palavra', 'aparato_critico', 'panorama_entidade' ou 'preparo_expositivo'.")] string workflow = "list",
+        [Description("Alvo do estudo: referência ('Is 7:14', 'Rm 8:28-30'), escopo ('1Jo 5'), Strong/termo ('H2617', 'G3056', 'αγαπη') ou entidade ('Tiago', 'Belém').")] string? target = null,
+        [Description("Edição textual opcional ('f35', 'tr', 'na28', 'mt', 'ketiv').")] string? edition = null,
+        [Description("Segunda edição opcional (usada no workflow 'aparato_critico', ex: 'tr', 'na28', 'ketiv').")] string? edition_b = null)
+        => StudyTemplates.Build(workflow, target, edition, edition_b);
 }

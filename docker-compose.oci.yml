@@ -1,6 +1,16 @@
 # Production override tuned for Oracle Cloud Always Free E2.1.Micro (1 GB RAM, amd64)
 # Also runs natively on Ampere A1 Flex (arm64).
-# Usage: docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d --build
+# Usage (fast pull from GHCR):
+#   docker compose -f docker-compose.yml -f docker-compose.oci.yml pull
+#   docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d
+# Usage (local build fallback):
+#   docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d --build
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   db:
     command:
@@ -14,13 +24,17 @@ services:
       - -c
       - max_connections=25
     mem_limit: 288m
+    logging: *default-logging
 
   etl:
+    image: ${MCP_IMAGE_PREFIX:-ghcr.io/gbad8/biblical-exegesis-mcp}-etl:${MCP_IMAGE_TAG:-latest}
     environment:
       DOTNET_GCHeapHardLimit: "0x11000000" # 272 MB managed heap cap inside 384 MB container (112 MB native headroom)
     mem_limit: 384m
+    logging: *default-logging
 
   mcp-server:
+    image: ${MCP_IMAGE_PREFIX:-ghcr.io/gbad8/biblical-exegesis-mcp}-server:${MCP_IMAGE_TAG:-latest}
     # Behind Caddy on internal Docker network only (no direct public port 8080; requires Docker Compose >= v2.24)
     ports: !reset []
     expose:
@@ -29,7 +43,11 @@ services:
     environment:
       MCP_API_KEY: ${MCP_API_KEY:?Defina MCP_API_KEY no arquivo .env antes de subir com docker-compose.oci.yml}
       REQUIRE_API_KEY: "true"
+      ALLOW_QUERY_API_KEY: ${ALLOW_QUERY_API_KEY:-false}
+      PROTECT_HEALTH: ${PROTECT_HEALTH:-false}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-60}
       DOTNET_GCHeapHardLimit: "0xC000000" # 192 MB managed heap cap inside 288 MB container (96 MB native headroom)
+    logging: *default-logging
 
   caddy:
     image: caddy:2-alpine
@@ -48,6 +66,7 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     mem_limit: 96m
+    logging: *default-logging
 
 volumes:
   caddy_data:

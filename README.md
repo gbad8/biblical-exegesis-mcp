@@ -111,6 +111,15 @@ Todo o corpus (20 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.
 | **`lookup_entity`** | `query=null`, `category="all"`, `verse_reference=null`, `include_references=true`, `ref_limit=25` | Pessoas, lugares, genealogias e entidades (`TIPNR`) com desambiguação de homônimos, aliases PT→EN, busca por Strong/Hebraico/Grego ou por versículo. |
 | **`get_lxx_verse`** | `reference`, `compare_mt=true`, `include_lexicon_links=true` | Texto grego da Septuaginta (Brenton, Domínio Público) com mapeamento automático `TVTMS` (`Sl 23 ↔ Sl 22`), paralelo com o TM e ponte lexical Abbott-Smith. |
 | **`search_lxx`** | `query`, `book=null`, `include_deuterocanonical=false`, `limit=25`, `offset=0` | Busca grega sem acentos na Septuaginta (39 livros protocanônicos por padrão; opção de incluir os 16 livros deuterocanônicos da LXX). |
+| **`get_study_template`** | `workflow="list"`, `target=null`, `edition=null`, `edition_b=null` | Entrega roteiros exegéticos passo a passo adaptados ao alvo (AT vs NT), ideal para o **Gemini Web** e clientes que usam apenas Tools. |
+
+### MCP Prompts Exegéticos Nativos (`prompts/list`)
+Para clientes com suporte nativo a MCP Prompts (Gemini CLI, Antigravity, VS Code, Claude Desktop), o servidor também expõe os mesmos **5 roteiros** via `[McpServerPrompt]`:
+- `exegese_pericope(reference, edition)` — Exegese histórico-gramatical completa (AT com TM+LXX+BDB ou NT com F35+variantes+Abbott-Smith/LSJ).
+- `estudo_palavra(query_or_strong, edition)` — Estudo lexical intertestamentário (Strong, BDB/Abbott-Smith/LSJ, ocorrências e ponte LXX).
+- `aparato_critico(scope, edition_a, edition_b)` — Crítica textual sistemática (`F35×TR`, `F35×NA28` ou `TM×Ketiv+LXX`).
+- `panorama_entidade(name_or_strong)` — Dossiê de pessoa/lugar desambiguado com genealogia e passagens (TIPNR).
+- `preparo_expositivo(reference, edition)` — Estrutura expositiva fiel ao texto original, vocabulário dominante e referências cruzadas.
 
 ---
 
@@ -145,7 +154,7 @@ docker compose up -d --build mcp-server
 curl http://localhost:8080/health
 ```
 
-### Testes Unitários em Container (89 testes xUnit)
+### Testes Unitários em Container (92 testes xUnit)
 
 ```bash
 docker build -f Dockerfile.test -t biblical-exegesis-mcp-tests . && docker run --rm biblical-exegesis-mcp-tests
@@ -165,22 +174,12 @@ docker logs greek-nt-tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.
 
 ## Deploy na Oracle Cloud Always Free (OCI — VM `E2.1.Micro` 1 GB RAM ou `Ampere A1`)
 
-O override [docker-compose.oci.yml](docker-compose.oci.yml) vem ajustado para rodar com folga mesmo na VM **Always Free de 1 GB de RAM** (`db` `288m`, `mcp-server` `288m` com `DOTNET_GCHeapHardLimit=256MB`, `caddy` `96m`, além de ETL em streaming para `TAHOT`):
+O projeto vem pronto para produção 24/7 na VM **Always Free de 1 GB de RAM** (consumo real medido: **~196 MiB de RAM** total e **380 MB de disco**), com:
+- **Rate Limiting nativo** por IP (`RATE_LIMIT_PER_MINUTE=60`, resposta `429` imediata) + `ForwardedHeaders` + hardening no [Caddyfile](Caddyfile) (redação de tokens nos logs + TLS Let's Encrypt automático).
+- **Imagens multi-arch (`amd64`/`arm64`) no GHCR** via [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) — a VM de 1 GB só baixa imagens prontas em ~15s, sem precisar compilar `.NET`.
+- **Scripts prontos:** [setup-oci.sh](scripts/setup-oci.sh) (swap 2 GB, Docker, firewall 80/443, `.env` + DuckDNS cron), [deploy-oci.sh](scripts/deploy-oci.sh) e [backup-db.sh](scripts/backup-db.sh).
 
-1. Aponte um domínio/DDNS (ex.: DuckDNS/Cloudflare) para o IP público reservado da VM.
-2. Libere `80/tcp` e `443/tcp` na **VCN Security List** e no `iptables` da VM:
-   ```bash
-   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
-   sudo iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
-   sudo netfilter-persistent save
-   ```
-3. Configure `.env` (`chmod 600 .env`) com `POSTGRES_PASSWORD`, `MCP_DOMAIN` e `MCP_API_KEY` (`openssl rand -hex 32`) e suba:
-   ```bash
-   docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d db
-   docker compose -f docker-compose.yml -f docker-compose.oci.yml --profile etl run --rm --build etl
-   docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d --build mcp-server caddy
-   curl https://seu-dominio.com/health
-   ```
+Veja o passo a passo completo (incluindo domínio gratuito **DuckDNS** e conexão no Gemini Web/CLI/Antigravity) em **[docs/DEPLOY_OCI.md](docs/DEPLOY_OCI.md)**.
 
 ---
 
