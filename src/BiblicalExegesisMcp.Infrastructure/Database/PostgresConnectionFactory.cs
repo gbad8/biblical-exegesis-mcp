@@ -61,9 +61,18 @@ public static class PostgresConnectionFactory
         return builder.ConnectionString;
     }
 
-    public static NpgsqlDataSource CreateDataSource(string? databaseUrlOrConnString = null)
+    public static NpgsqlDataSource CreateDataSource(string? databaseUrlOrConnString = null, int? commandTimeoutSeconds = null)
     {
         var connString = ResolveConnectionString(databaseUrlOrConnString);
+        if (commandTimeoutSeconds.HasValue)
+        {
+            var csb = new NpgsqlConnectionStringBuilder(connString)
+            {
+                CommandTimeout = commandTimeoutSeconds.Value,
+                KeepAlive = 30
+            };
+            connString = csb.ConnectionString;
+        }
         var dataSourceBuilder = new NpgsqlDataSourceBuilder(connString);
         return dataSourceBuilder.Build();
     }

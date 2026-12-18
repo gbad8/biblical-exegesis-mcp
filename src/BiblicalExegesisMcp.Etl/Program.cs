@@ -22,7 +22,7 @@ var manifest = DatasetDownloader.LoadManifest(manifestPath);
 var downloader = new DatasetDownloader(dataDir);
 var downloaded = await downloader.EnsureAllAsync(manifest, forceDownload);
 
-await using var dataSource = PostgresConnectionFactory.CreateDataSource();
+await using var dataSource = PostgresConnectionFactory.CreateDataSource(commandTimeoutSeconds: 600);
 await using var conn = await dataSource.OpenConnectionAsync();
 
 // 1. Apply all idempotent SQL migrations in order (001_schema.sql, 002_ot_schema.sql, ...)
@@ -68,6 +68,7 @@ if (strongHebrew.Count < 8500)
 
 // 3. Begin transactional full reload using binary COPY (streaming per dataset to stay light on 1 GB RAM OCI VM)
 await using var tx = await conn.BeginTransactionAsync();
+await conn.ExecuteAsync("SET LOCAL synchronous_commit = off;", transaction: tx);
 
 Console.WriteLine("[ETL] Limpando tabelas para recarga limpa e transacional...");
 await conn.ExecuteAsync(
@@ -705,7 +706,7 @@ await conn.ExecuteAsync(
     ) sub
     WHERE l.is_extended = TRUE AND l.strong_code = sub.strong_code;
     """,
-    transaction: tx, commandTimeout: 180);
+    transaction: tx, commandTimeout: 600);
 
 // 5. Write audit metadata for all 16 sources
 var auditRows = new List<(string Name, int Count, string? Notes)>
@@ -747,8 +748,8 @@ await tx.CommitAsync();
 
 Console.WriteLine("[ETL] Executando ANALYZE nas tabelas...");
 await conn.ExecuteAsync(
-    "ANALYZE lexicon_entries, lexicon_abbott_smith, lexicon_lsj, lexicon_bdb, nt_tokens, f35_verses, f35_tokens, ot_tokens;",
-    commandTimeout: 120);
+    "ANALYZE lexicon_entries, lexicon_abbott_smith, lexicon_lsj, lexicon_bdb, nt_tokens, f35_verses, f35_tokens, ot_tokens, cross_references, biblical_entities, entity_references, lxx_verses, versification_map;",
+    commandTimeout: 600);
 
 sw.Stop();
 Console.WriteLine($"=== ETL Completo (AT + NT) concluído com sucesso em {sw.Elapsed.TotalSeconds:F1}s! ===");
