@@ -12,9 +12,15 @@ public static partial class TagntParser
     [GeneratedRegex(@"^(?<book>[1-3]?[A-Za-z]{2,4})\.(?<ch>\d+)\.(?<v>\d+)(?:[\[\(\{][^#\t\s]*[\]\)\}])?#(?<pos>\d+)=(?<grp>[^\t\s]+)$", RegexOptions.Compiled)]
     private static partial Regex TokenIdRegex();
 
-    public static List<NtToken> ParseFile(string filePath)
+    // Matches STEPBible Meaning variants like: "γέννησις (t=gennēsis) birth - G1083=N-NSF in: TR+Byz"
+    [GeneratedRegex(@"(?<greek>[^\(\);\n]+?)\s*\(\s*[A-Za-z0-9]+=(?<translit>[^)]+)\)\s*(?<gloss>.*?)\s*-\s*(?<grammar>[^;\n]+?)\s+in:\s*(?<editions>[^;\n]+)", RegexOptions.Compiled)]
+    private static partial Regex MeaningVariantRegex();
+
+    public static List<NtToken> ParseFile(
+        string filePath,
+        IReadOnlyDictionary<string, string>? lemmaByStrong = null)
     {
-        var tokens = new List<NtToken>(90000);
+        var tokens = new List<NtToken>(95000);
         using var reader = new StreamReader(filePath, Encoding.UTF8);
 
         var subPosTracker = new Dictionary<(short BookId, short Chapter, short Verse, short WordPos), short>();
@@ -71,7 +77,7 @@ public static partial class TagntParser
                 primaryStrong = StrongCodeNormalizer.TryNormalize(sStrongRaw);
             }
 
-            // Include Alt Strongs from Col 12 if present (e.g. crasis G2504 vs G2532+G1473)
+            // Include Alt Strongs from Col 12 if present
             var secList = new List<string>(secondaryStrongs);
             if (cols.Length > 12 && !string.IsNullOrWhiteSpace(cols[12]))
             {
@@ -87,7 +93,7 @@ public static partial class TagntParser
                 }
             }
 
-            // Col 4: Dictionary form = Gloss (e.g. "βίβλος=book", "Δαυείδ, Δαυίδ, Δαβίδ=David")
+            // Col 4: Dictionary form = Gloss
             var lemma = ExtractLemma(cols[4]);
 
             // Col 5: editions (e.g. "NA28+NA27+Tyn+SBL+WH+Treg+TR+Byz")
@@ -98,8 +104,9 @@ public static partial class TagntParser
             var meaningVar = cols.Length > 6 ? cols[6].Trim() : string.Empty;
             var spellingVar = cols.Length > 7 ? cols[7].Trim() : string.Empty;
             var variantNote = BuildVariantNote(meaningVar, spellingVar);
+            var spellingVariants = ExtractSpellingVariants(spellingVar);
 
-            tokens.Add(new NtToken
+            var mainToken = new NtToken
             {
                 BookId = book.BookId,
                 Chapter = chapter,
@@ -124,11 +131,148 @@ public static partial class TagntParser
                 InByz = inByz,
                 InNa28 = inNa28,
                 InSbl = inSbl,
-                VariantNote = variantNote
-            });
+                VariantNote = variantNote,
+                SpellingVariants = spellingVariants
+            };
+
+            tokens.Add(mainToken);
+
+            // Materialize structured replacement variants from Col 6 (e.g. TR+Byz replacements like γέννησις in Mat 1:18)
+            if (!string.IsNullOrWhiteSpace(meaningVar))
+            {
+                bool claimedTr = inTr;
+                bool claimedByz = inByz;
+                bool claimedNa28 = inNa28;
+                bool claimedSbl = inSbl;
+
+                foreach (var mv in ParseMeaningVariants(
+                             meaningVar, book.BookId, chapter, verse, wordPos,
+                             puncBefore, puncAfter, lemmaByStrong,
+                             ref claimedTr, ref claimedByz, ref claimedNa28, ref claimedSbl,
+                             subPosTracker))
+                {
+                    tokens.Add(mv);
+                }
+            }
         }
 
         return tokens;
+    }
+
+    private static List<NtToken> ParseMeaningVariants(
+        string meaningVar,
+        short bookId,
+        short chapter,
+        short verse,
+        short wordPos,
+        string? puncBefore,
+        string? puncAfter,
+        IReadOnlyDictionary<string, string>? lemmaByStrong,
+        ref bool claimedTr,
+        ref bool claimedByz,
+        ref bool claimedNa28,
+        ref bool claimedSbl,
+        Dictionary<(short, short, short, short), short> subPosTracker)
+    {
+        var materialized = new List<NtToken>();
+
+        foreach (Match match in MeaningVariantRegex().Matches(meaningVar))
+        {
+            var rawGreek = match.Groups["greek"].Value.Trim();
+            if (!GreekNormalizer.ContainsGreek(rawGreek))
+                continue;
+
+            var editionsText = match.Groups["editions"].Value.Trim();
+            var (vTr, vByz, vNa28, vSbl) = ParseEditionFlags(editionsText, string.Empty);
+
+            // Avoid duplicating a word in an edition that already claimed this word_position
+            bool effTr = vTr && !claimedTr;
+            bool effByz = vByz && !claimedByz;
+            bool effNa28 = vNa28 && !claimedNa28;
+            bool effSbl = vSbl && !claimedSbl;
+
+            if (!effTr && !effByz && !effNa28 && !effSbl)
+                continue;
+
+            claimedTr |= effTr;
+            claimedByz |= effByz;
+            claimedNa28 |= effNa28;
+            claimedSbl |= effSbl;
+
+            var (_, surfaceCore, _) = GreekNormalizer.SplitPunctuation(rawGreek);
+            if (string.IsNullOrEmpty(surfaceCore))
+                surfaceCore = rawGreek.Normalize(NormalizationForm.FormC);
+
+            var translit = NullIfEmpty(match.Groups["translit"].Value.Trim());
+            var gloss = NullIfEmpty(match.Groups["gloss"].Value.Trim());
+            var grammarRaw = match.Groups["grammar"].Value.Trim();
+            var (vPrimary, vSecondary, vMorph) = StrongCodeNormalizer.ParseTagntGrammarField(grammarRaw);
+
+            string? vLemma = null;
+            if (vPrimary is not null && lemmaByStrong is not null)
+            {
+                if (!lemmaByStrong.TryGetValue(vPrimary.StrongCode, out vLemma))
+                    lemmaByStrong.TryGetValue(vPrimary.BaseStrongCode, out vLemma);
+            }
+
+            var key = (bookId, chapter, verse, wordPos);
+            subPosTracker.TryGetValue(key, out var nextSub);
+            subPosTracker[key] = (short)(nextSub + 1);
+
+            materialized.Add(new NtToken
+            {
+                BookId = bookId,
+                Chapter = chapter,
+                Verse = verse,
+                WordPosition = wordPos,
+                SubPosition = nextSub,
+                SurfaceForm = surfaceCore,
+                SurfaceNormalized = GreekNormalizer.NormalizeGreek(surfaceCore),
+                PunctuationBefore = puncBefore,
+                PunctuationAfter = puncAfter,
+                Transliteration = translit,
+                ContextualGloss = gloss,
+                StrongCode = vPrimary?.StrongCode,
+                BaseStrongCode = vPrimary?.BaseStrongCode,
+                SecondaryStrongCodes = vSecondary,
+                Lemma = vLemma,
+                LemmaNormalized = GreekNormalizer.NormalizeGreek(vLemma),
+                MorphCode = vMorph,
+                EditionGroup = "VAR",
+                EditionsRaw = editionsText,
+                InTr = effTr,
+                InByz = effByz,
+                InNa28 = effNa28,
+                InSbl = effSbl,
+                VariantNote = $"Variante de substituição ({editionsText})"
+            });
+        }
+
+        return materialized;
+    }
+
+    public static List<string> ExtractSpellingVariants(string? spellingCol)
+    {
+        var variants = new List<string>();
+        if (string.IsNullOrWhiteSpace(spellingCol))
+            return variants;
+
+        // Example: "Treg: Βοὸς ; +Byz+TR: Βοὸζ ;" or "Tyn+TR: εἶπον ;"
+        foreach (var chunk in spellingCol.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var colonIdx = chunk.IndexOf(':');
+            var rhs = colonIdx >= 0 ? chunk[(colonIdx + 1)..].Trim() : chunk;
+            foreach (var word in rhs.Split([' ', ',', '/', '(', ')'], StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!GreekNormalizer.ContainsGreek(word))
+                    continue;
+                var norm = GreekNormalizer.NormalizeGreek(word);
+                if (!string.IsNullOrEmpty(norm) && !variants.Contains(norm, StringComparer.Ordinal))
+                    variants.Add(norm);
+            }
+        }
+
+        return variants;
     }
 
     private static (string Greek, string? Translit) SplitGreekAndTranslit(string raw)
@@ -163,7 +307,6 @@ public static partial class TagntParser
     {
         if (!string.IsNullOrWhiteSpace(editionsRaw))
         {
-            // Tokenize edition codes while ignoring "moved »2: ..." displacement notes
             var primaryPart = editionsRaw.Split(["moved", ";", "("], StringSplitOptions.RemoveEmptyEntries)[0];
             var tags = primaryPart.Split(['+', ' ', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -172,7 +315,6 @@ public static partial class TagntParser
             bool hasNa28 = tags.Any(t => t.Equals("NA28", StringComparison.OrdinalIgnoreCase) || t.Equals("NA27", StringComparison.OrdinalIgnoreCase));
             bool hasSbl = tags.Any(t => t.Equals("SBL", StringComparison.OrdinalIgnoreCase));
 
-            // Also check full editionsRaw if word is moved in TR/Byz/NA28/SBL (it still belongs to that edition!)
             if (!hasTr && editionsRaw.Contains("TR", StringComparison.Ordinal))
                 hasTr = ContainsEditionToken(editionsRaw, "TR");
             if (!hasByz && editionsRaw.Contains("Byz", StringComparison.OrdinalIgnoreCase))
@@ -185,17 +327,14 @@ public static partial class TagntParser
             return (hasTr, hasByz, hasNa28, hasSbl);
         }
 
-        // Fallback if editions column is empty: infer from editionGroup (NKO, K, N, O)
         var upper = editionGroup.ToUpperInvariant();
         var inTrFallback = upper.Contains('K');
         var inNaFallback = upper.Contains('N');
         return (inTrFallback, inTrFallback, inNaFallback, inNaFallback);
     }
 
-    private static bool ContainsEditionToken(string raw, string token)
-    {
-        return Regex.IsMatch(raw, $@"(?<![A-Za-z0-9]){Regex.Escape(token)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase);
-    }
+    private static bool ContainsEditionToken(string raw, string token) =>
+        Regex.IsMatch(raw, $@"(?<![A-Za-z0-9]){Regex.Escape(token)}(?![A-Za-z0-9])", RegexOptions.IgnoreCase);
 
     private static string? BuildVariantNote(string meaningVar, string spellingVar)
     {

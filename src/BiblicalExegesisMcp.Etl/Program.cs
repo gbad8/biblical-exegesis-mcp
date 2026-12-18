@@ -140,6 +140,12 @@ int tbesgCount = tbesgRows.Count;
 int strongHebrewCount = strongHebrew.Count;
 int lexicalIndexCount = indexByStrong.Count;
 int tbeshCount = tbeshRows.Count;
+
+// Retain lightweight Greek Strong -> Lemma lookup for materializing TAGNT Column 6 replacement variants
+var greekLemmaByStrong = mergedLexicon.Values
+    .Where(e => e.Language == "grc" && !string.IsNullOrWhiteSpace(e.Lemma))
+    .ToDictionary(e => e.StrongCode, e => e.Lemma, StringComparer.OrdinalIgnoreCase);
+
 mergedLexicon.Clear();
 strongGreek.Clear();
 tbesgRows.Clear();
@@ -255,23 +261,29 @@ indexByStrong.Clear();
 GC.Collect();
 
 // Parse & COPY TAGNT + Family 35 (NT)
-Console.WriteLine("[ETL] Parseando STEPBible TAGNT (Mat-Jhn + Act-Rev)...");
-var tagntMatJhn = TagntParser.ParseFile(downloaded["stepbible_tagnt_mat_jhn"].LocalPath);
-var tagntActRev = TagntParser.ParseFile(downloaded["stepbible_tagnt_act_rev"].LocalPath);
+Console.WriteLine("[ETL] Parseando STEPBible TAGNT (Mat-Jhn + Act-Rev, incluindo variantes de substituição e ortografia)...");
+var tagntMatJhn = TagntParser.ParseFile(downloaded["stepbible_tagnt_mat_jhn"].LocalPath, greekLemmaByStrong);
+var tagntActRev = TagntParser.ParseFile(downloaded["stepbible_tagnt_act_rev"].LocalPath, greekLemmaByStrong);
+greekLemmaByStrong.Clear();
 int tagntMatJhnCount = tagntMatJhn.Count;
 int tagntActRevCount = tagntActRev.Count;
 var allTagnt = tagntMatJhn.Concat(tagntActRev).ToList();
 if (allTagnt.Count < 135000)
     throw new InvalidOperationException($"Sanity check falhou: apenas {allTagnt.Count} tokens TAGNT.");
-Console.WriteLine($"[ETL]   -> {allTagnt.Count:N0} tokens TAGNT.");
+Console.WriteLine($"[ETL]   -> {allTagnt.Count:N0} tokens TAGNT (TR={allTagnt.Count(t => t.InTr):N0}, Byz={allTagnt.Count(t => t.InByz):N0}, NA28={allTagnt.Count(t => t.InNa28):N0}).");
 
 Console.WriteLine("[ETL] Parseando e alinhando Família 35 (eBible grcf35_vpl.zip)...");
 var (f35Verses, f35Tokens, f35Stats) = Family35ParserAndAligner.ParseAndAlignFromZip(
     downloaded["ebible_grcf35"].LocalPath, allTagnt);
 if (f35Tokens.Count < 130000)
     throw new InvalidOperationException($"Sanity check falhou: apenas {f35Tokens.Count} tokens F35.");
-var alignedPct = 100.0 * (f35Stats.ExactVerseMatches + f35Stats.UnambiguousFormMatches) / f35Stats.TotalTokens;
-Console.WriteLine($"[ETL]   -> {f35Stats.TotalVerses:N0} versos F35, {f35Stats.TotalTokens:N0} tokens (alinhado={alignedPct:F2}%).");
+var alignedMorphPct = 100.0 * f35Stats.TotalAlignedWithMorph / f35Stats.TotalTokens;
+var alignedStrongPct = 100.0 * f35Stats.TotalAlignedWithStrong / f35Stats.TotalTokens;
+Console.WriteLine(
+    $"[ETL]   -> {f35Stats.TotalVerses:N0} versos F35, {f35Stats.TotalTokens:N0} tokens " +
+    $"(exact={f35Stats.ExactVerseMatches:N0}, spelling={f35Stats.SpellingVariantMatches:N0}, elision={f35Stats.ElisionMatches:N0}, " +
+    $"form={f35Stats.UnambiguousFormMatches:N0}, lemma_only={f35Stats.UnambiguousLemmaOnlyMatches:N0}, untagged={f35Stats.UntaggedVariants:N0} | " +
+    $"morfologia={alignedMorphPct:F2}%, strong/lema={alignedStrongPct:F2}%).");
 
 await using (var writer = await conn.BeginBinaryImportAsync(
     """
@@ -535,7 +547,7 @@ var auditRows = new List<(string Name, int Count, string? Notes)>
     ("stepbible_tagnt_act_rev", tagntActRevCount, null),
     ("abbott_smith", abbottCount, null),
     ("ebible_grcf35", f35Stats.TotalTokens,
-        $"verses={f35Stats.TotalVerses};exact={f35Stats.ExactVerseMatches};form={f35Stats.UnambiguousFormMatches};untagged={f35Stats.UntaggedVariants}"),
+        $"verses={f35Stats.TotalVerses};exact={f35Stats.ExactVerseMatches};spelling={f35Stats.SpellingVariantMatches};elision={f35Stats.ElisionMatches};form={f35Stats.UnambiguousFormMatches};lemma_only={f35Stats.UnambiguousLemmaOnlyMatches};untagged={f35Stats.UntaggedVariants}"),
     ("openscriptures_hebrew_strong", strongHebrewCount, null),
     ("openscriptures_lexical_index", lexicalIndexCount, null),
     ("openscriptures_bdb", bdbCount, null),

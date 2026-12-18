@@ -12,11 +12,41 @@ public sealed record Family35AlignmentStats(
     int TotalVerses,
     int TotalTokens,
     int ExactVerseMatches,
+    int SpellingVariantMatches,
+    int ElisionMatches,
     int UnambiguousFormMatches,
-    int UntaggedVariants);
+    int UnambiguousLemmaOnlyMatches,
+    int UntaggedVariants)
+{
+    public int TotalAlignedWithMorph => ExactVerseMatches + SpellingVariantMatches + ElisionMatches + UnambiguousFormMatches;
+    public int TotalAlignedWithStrong => TotalAlignedWithMorph + UnambiguousLemmaOnlyMatches;
+}
 
 public static class Family35ParserAndAligner
 {
+    // Canonical Koine Greek elision / phonological sandhi equivalence groups (never alter lemma or morphology)
+    private static readonly Dictionary<string, string> ElisionCanonicalMap = new(StringComparer.Ordinal)
+    {
+        ["επ"] = "επι", ["εφ"] = "επι", ["επι"] = "επι",
+        ["μετ"] = "μετα", ["μεθ"] = "μετα", ["μετα"] = "μετα",
+        ["κατ"] = "κατα", ["καθ"] = "κατα", ["κατα"] = "κατα",
+        ["δι"] = "δια", ["δια"] = "δια",
+        ["παρ"] = "παρα", ["παρα"] = "παρα",
+        ["απ"] = "απο", ["αφ"] = "απο", ["απο"] = "απο",
+        ["υπ"] = "υπο", ["υφ"] = "υπο", ["υπο"] = "υπο",
+        ["αντ"] = "αντι", ["ανθ"] = "αντι", ["αντι"] = "αντι",
+        ["αλλ"] = "αλλα", ["αλλα"] = "αλλα",
+        ["δ"] = "δε", ["δε"] = "δε",
+        ["ουδ"] = "ουδε", ["ουδε"] = "ουδε",
+        ["μηδ"] = "μηδε", ["μηδε"] = "μηδε",
+        ["ουχ"] = "ου", ["ουκ"] = "ου", ["ου"] = "ου",
+        ["ουκετ"] = "ουκετι", ["ουκετι"] = "ουκετι",
+        ["μηκετ"] = "μηκετι", ["μηκετι"] = "μηκετι",
+        ["τουτ"] = "τουτο", ["τουτο"] = "τουτο",
+        ["ταυτ"] = "ταυτα", ["ταυτα"] = "ταυτα",
+        ["ποτ"] = "ποτε", ["ποτε"] = "ποτε"
+    };
+
     public static (List<F35Verse> Verses, List<F35Token> Tokens, Family35AlignmentStats Stats) ParseAndAlignFromZip(
         string zipPath,
         IReadOnlyList<NtToken> tagntTokens)
@@ -38,7 +68,7 @@ public static class Family35ParserAndAligner
         XDocument doc,
         IReadOnlyList<NtToken> tagntTokens)
     {
-        // Build lookup of TAGNT verse tokens (prioritizing Byz, then TR, then all TAGNT for that verse)
+        // Build lookup of TAGNT verse tokens (prioritizing Byz, then TR, then all TAGNT including materialized variants)
         var byzByVerse = tagntTokens
             .Where(t => t.InByz)
             .GroupBy(t => (t.BookId, t.Chapter, t.Verse))
@@ -53,15 +83,18 @@ public static class Family35ParserAndAligner
             .GroupBy(t => (t.BookId, t.Chapter, t.Verse))
             .ToDictionary(g => g.Key, g => g.OrderBy(t => t.WordPosition).ThenBy(t => t.SubPosition).ToList());
 
-        // Build Level-2 conservative unambiguous surface form lookup across the entire NT corpus:
-        // Only surface_form (exact polytonic spelling) with a single unique (BaseStrongCode, MorphCode) qualifies!
-        var unambiguousFormMap = BuildUnambiguousFormMap(tagntTokens);
+        // Level 2A: exact polytonic surface form with unique (BaseStrongCode, MorphCode ignoring -T title suffix)
+        // Level 2B: exact polytonic surface form with unique BaseStrongCode (lemma-only, morph stays NULL!)
+        var (unambiguousFormMap, unambiguousLemmaMap) = BuildConservativeCorpusMaps(tagntTokens);
 
         var verses = new List<F35Verse>(8000);
         var f35Tokens = new List<F35Token>(142000);
 
         int exactMatches = 0;
+        int spellingMatches = 0;
+        int elisionMatches = 0;
         int formMatches = 0;
+        int lemmaOnlyMatches = 0;
         int untaggedCount = 0;
 
         foreach (var vEl in doc.Descendants().Where(e => e.Name.LocalName == "v"))
@@ -89,10 +122,9 @@ public static class Family35ParserAndAligner
                 VerseText = verseText
             });
 
-            var rawWords = verseText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+            var rawWords = SplitF35Words(verseText);
             var key = (book.BookId, chapter, verse);
 
-            // Candidate pools for Level-1 sequential verse alignment (Byz first, then TR, then any TAGNT variant in verse)
             var primaryPool = byzByVerse.GetValueOrDefault(key) ?? [];
             var secondaryPool = trByVerse.GetValueOrDefault(key) ?? [];
             var tertiaryPool = allByVerse.GetValueOrDefault(key) ?? [];
@@ -113,26 +145,70 @@ public static class Family35ParserAndAligner
                 wordPos++;
                 var norm = GreekNormalizer.NormalizeGreek(core);
 
-                NtToken? matched = TryMatchInPool(primaryPool, usedPrimary, norm, ref primaryCursor)
-                                   ?? TryMatchAnywhere(secondaryPool, usedSecondary, norm)
-                                   ?? TryMatchAnywhere(tertiaryPool, usedTertiary, norm);
-
+                NtToken? matched = null;
                 string alignmentStatus;
+                bool keepMorph = true;
+                bool keepContextualGloss = false;
+
+                // Level 1A: Exact normalized match (+ movable-nu) in verse
+                matched = TryMatchInPool(primaryPool, usedPrimary, norm, MatchExactOrNu, ref primaryCursor)
+                          ?? TryMatchAnywhere(secondaryPool, usedSecondary, norm, MatchExactOrNu)
+                          ?? TryMatchAnywhere(tertiaryPool, usedTertiary, norm, MatchExactOrNu);
+
                 if (matched is not null)
                 {
                     alignmentStatus = "exact_verse_match";
+                    keepContextualGloss = true;
                     exactMatches++;
-                }
-                else if (unambiguousFormMap.TryGetValue(core, out var uniqueToken))
-                {
-                    matched = uniqueToken;
-                    alignmentStatus = "unambiguous_form_match";
-                    formMatches++;
                 }
                 else
                 {
-                    alignmentStatus = "untagged_f35_variant";
-                    untaggedCount++;
+                    // Level 1B: Exact match against TAGNT Column 7 Spelling variants in the SAME verse
+                    matched = TryMatchAnywhere(primaryPool, usedPrimary, norm, MatchSpellingVariant)
+                              ?? TryMatchAnywhere(secondaryPool, usedSecondary, norm, MatchSpellingVariant)
+                              ?? TryMatchAnywhere(tertiaryPool, usedTertiary, norm, MatchSpellingVariant);
+
+                    if (matched is not null)
+                    {
+                        alignmentStatus = "exact_spelling_variant_match";
+                        keepContextualGloss = true;
+                        spellingMatches++;
+                    }
+                    else
+                    {
+                        // Level 1C: Deterministic Greek elision match in the SAME verse (e.g. ἐπ᾿ <-> ἐπί)
+                        matched = TryMatchAnywhere(primaryPool, usedPrimary, norm, MatchElision)
+                                  ?? TryMatchAnywhere(secondaryPool, usedSecondary, norm, MatchElision)
+                                  ?? TryMatchAnywhere(tertiaryPool, usedTertiary, norm, MatchElision);
+
+                        if (matched is not null)
+                        {
+                            alignmentStatus = "elision_verse_match";
+                            keepContextualGloss = true;
+                            elisionMatches++;
+                        }
+                        else if (unambiguousFormMap.TryGetValue(core, out var uniqueFormToken))
+                        {
+                            // Level 2A: 100% unambiguous polytonic form across the entire NT
+                            matched = uniqueFormToken;
+                            alignmentStatus = "unambiguous_form_match";
+                            formMatches++;
+                        }
+                        else if (unambiguousLemmaMap.TryGetValue(core, out var uniqueLemmaToken))
+                        {
+                            // Level 2B: 100% unambiguous Strong/Lemma (e.g. τοῦ -> G3588), morph stays NULL (zero hallucination)
+                            matched = uniqueLemmaToken;
+                            alignmentStatus = "unambiguous_lemma_only";
+                            keepMorph = false;
+                            lemmaOnlyMatches++;
+                        }
+                        else
+                        {
+                            alignmentStatus = "untagged_f35_variant";
+                            keepMorph = false;
+                            untaggedCount++;
+                        }
+                    }
                 }
 
                 f35Tokens.Add(new F35Token
@@ -146,13 +222,13 @@ public static class Family35ParserAndAligner
                     PunctuationBefore = puncBefore,
                     PunctuationAfter = puncAfter,
                     Transliteration = matched?.Transliteration,
-                    ContextualGloss = alignmentStatus == "exact_verse_match" ? matched?.ContextualGloss : null,
+                    ContextualGloss = keepContextualGloss ? matched?.ContextualGloss : null,
                     StrongCode = matched?.StrongCode,
                     BaseStrongCode = matched?.BaseStrongCode,
-                    SecondaryStrongCodes = matched?.SecondaryStrongCodes ?? [],
+                    SecondaryStrongCodes = keepMorph && matched is not null ? matched.SecondaryStrongCodes : [],
                     Lemma = matched?.Lemma,
                     LemmaNormalized = matched?.LemmaNormalized,
-                    MorphCode = matched?.MorphCode,
+                    MorphCode = keepMorph ? matched?.MorphCode : null,
                     AlignmentStatus = alignmentStatus
                 });
             }
@@ -162,19 +238,26 @@ public static class Family35ParserAndAligner
             verses.Count,
             f35Tokens.Count,
             exactMatches,
+            spellingMatches,
+            elisionMatches,
             formMatches,
+            lemmaOnlyMatches,
             untaggedCount);
 
         return (verses, f35Tokens, stats);
     }
 
-    private static NtToken? TryMatchInPool(List<NtToken> pool, bool[] used, string norm, ref int cursor)
+    private static NtToken? TryMatchInPool(
+        List<NtToken> pool,
+        bool[] used,
+        string norm,
+        Func<NtToken, string, bool> predicate,
+        ref int cursor)
     {
-        // Search in a local window ahead of cursor first to preserve sequential alignment on repeated words (e.g. καί, τόν)
-        int windowEnd = Math.Min(pool.Count, cursor + 6);
+        int windowEnd = Math.Min(pool.Count, cursor + 8);
         for (int i = cursor; i < windowEnd; i++)
         {
-            if (!used[i] && IsEquivalentGreek(pool[i].SurfaceNormalized, norm))
+            if (!used[i] && predicate(pool[i], norm))
             {
                 used[i] = true;
                 cursor = i + 1;
@@ -182,10 +265,9 @@ public static class Family35ParserAndAligner
             }
         }
 
-        // Fallback: search anywhere unused in the verse
         for (int i = 0; i < pool.Count; i++)
         {
-            if (!used[i] && IsEquivalentGreek(pool[i].SurfaceNormalized, norm))
+            if (!used[i] && predicate(pool[i], norm))
             {
                 used[i] = true;
                 return pool[i];
@@ -195,11 +277,15 @@ public static class Family35ParserAndAligner
         return null;
     }
 
-    private static NtToken? TryMatchAnywhere(List<NtToken> pool, bool[] used, string norm)
+    private static NtToken? TryMatchAnywhere(
+        List<NtToken> pool,
+        bool[] used,
+        string norm,
+        Func<NtToken, string, bool> predicate)
     {
         for (int i = 0; i < pool.Count; i++)
         {
-            if (!used[i] && IsEquivalentGreek(pool[i].SurfaceNormalized, norm))
+            if (!used[i] && predicate(pool[i], norm))
             {
                 used[i] = true;
                 return pool[i];
@@ -208,16 +294,36 @@ public static class Family35ParserAndAligner
         return null;
     }
 
-    /// <summary>
-    /// Exact normalized Greek match, plus standard Koine movable-nu (ν-ephelkystikon) equivalence
-    /// (e.g. ἐγέννησεν vs ἐγέννησε, εἶπεν vs εἶπε) which never alters lemma or morphology.
-    /// </summary>
+    private static bool MatchExactOrNu(NtToken tok, string norm) => IsEquivalentGreek(tok.SurfaceNormalized, norm);
+
+    private static bool MatchSpellingVariant(NtToken tok, string norm)
+    {
+        if (tok.SpellingVariants.Count == 0)
+            return false;
+
+        foreach (var v in tok.SpellingVariants)
+        {
+            if (IsEquivalentGreek(v, norm))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool MatchElision(NtToken tok, string norm)
+    {
+        if (ElisionCanonicalMap.TryGetValue(norm, out var canonA) &&
+            ElisionCanonicalMap.TryGetValue(tok.SurfaceNormalized, out var canonB))
+        {
+            return canonA == canonB;
+        }
+        return false;
+    }
+
     private static bool IsEquivalentGreek(string a, string b)
     {
         if (string.Equals(a, b, StringComparison.Ordinal))
             return true;
 
-        // Movable-nu equivalence (e.g. ειπεν / ειπε, εστιν / εστι, πασιν / πασι)
         if (a.Length == b.Length + 1 && a.EndsWith('ν') && a.AsSpan(0, b.Length).SequenceEqual(b))
             return true;
         if (b.Length == a.Length + 1 && b.EndsWith('ν') && b.AsSpan(0, a.Length).SequenceEqual(a))
@@ -226,32 +332,100 @@ public static class Family35ParserAndAligner
         return false;
     }
 
-    private static Dictionary<string, NtToken> BuildUnambiguousFormMap(IReadOnlyList<NtToken> tagntTokens)
+    private static (Dictionary<string, NtToken> FormMap, Dictionary<string, NtToken> LemmaOnlyMap)
+        BuildConservativeCorpusMaps(IReadOnlyList<NtToken> tagntTokens)
     {
-        var grouped = new Dictionary<string, (NtToken First, bool Ambiguous)>(StringComparer.Ordinal);
+        var formGroups = new Dictionary<string, (NtToken First, string BaseMorph, bool Ambiguous)>(StringComparer.Ordinal);
+        var lemmaGroups = new Dictionary<string, (NtToken First, bool Ambiguous)>(StringComparer.Ordinal);
 
         foreach (var tok in tagntTokens)
         {
-            if (string.IsNullOrEmpty(tok.SurfaceForm) || string.IsNullOrEmpty(tok.BaseStrongCode) || string.IsNullOrEmpty(tok.MorphCode))
+            if (string.IsNullOrEmpty(tok.SurfaceForm) || string.IsNullOrEmpty(tok.BaseStrongCode))
                 continue;
 
-            if (!grouped.TryGetValue(tok.SurfaceForm, out var existing))
+            // Track unique Strong/Lemma (Level 2B)
+            if (!lemmaGroups.TryGetValue(tok.SurfaceForm, out var lExisting))
             {
-                grouped[tok.SurfaceForm] = (tok, false);
+                lemmaGroups[tok.SurfaceForm] = (tok, false);
             }
-            else if (!existing.Ambiguous)
+            else if (!lExisting.Ambiguous && lExisting.First.BaseStrongCode != tok.BaseStrongCode)
             {
-                if (existing.First.BaseStrongCode != tok.BaseStrongCode || existing.First.MorphCode != tok.MorphCode)
-                    grouped[tok.SurfaceForm] = (existing.First, true);
+                lemmaGroups[tok.SurfaceForm] = (lExisting.First, true);
+            }
+
+            if (string.IsNullOrEmpty(tok.MorphCode))
+                continue;
+
+            // Ignore purely semantic title suffix (-T, -P, -L) when checking grammatical morphology uniqueness
+            var baseMorph = StripSemanticSuffix(tok.MorphCode);
+            if (!formGroups.TryGetValue(tok.SurfaceForm, out var fExisting))
+            {
+                formGroups[tok.SurfaceForm] = (tok, baseMorph, false);
+            }
+            else if (!fExisting.Ambiguous)
+            {
+                if (fExisting.First.BaseStrongCode != tok.BaseStrongCode || fExisting.BaseMorph != baseMorph)
+                    formGroups[tok.SurfaceForm] = (fExisting.First, fExisting.BaseMorph, true);
             }
         }
 
-        var result = new Dictionary<string, NtToken>(StringComparer.Ordinal);
-        foreach (var (form, (tok, ambiguous)) in grouped)
+        var formMap = new Dictionary<string, NtToken>(StringComparer.Ordinal);
+        foreach (var (form, (tok, _, ambiguous)) in formGroups)
         {
             if (!ambiguous)
-                result[form] = tok;
+                formMap[form] = tok;
         }
+
+        var lemmaMap = new Dictionary<string, NtToken>(StringComparer.Ordinal);
+        foreach (var (form, (tok, ambiguous)) in lemmaGroups)
+        {
+            if (!ambiguous && !formMap.ContainsKey(form))
+                lemmaMap[form] = tok;
+        }
+
+        return (formMap, lemmaMap);
+    }
+
+    private static List<string> SplitF35Words(string verseText)
+    {
+        var result = new List<string>();
+        var chunks = verseText.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+        foreach (var chunk in chunks)
+        {
+            // Family 35 frequently joins adjacent words with an em-dash or en-dash without spaces
+            // (e.g. "Χριστός—οὐκ", "ἁμαρτίας»—τότε"). Split after internal dashes while preserving
+            // the dash as trailing punctuation on the first token.
+            int start = 0;
+            for (int i = 0; i < chunk.Length; i++)
+            {
+                if (chunk[i] is '—' or '–' && i > start && i < chunk.Length - 1)
+                {
+                    var left = chunk[start..(i + 1)];
+                    var right = chunk[(i + 1)..];
+                    if (GreekNormalizer.ContainsGreek(left) && GreekNormalizer.ContainsGreek(right))
+                    {
+                        result.Add(left);
+                        start = i + 1;
+                    }
+                }
+            }
+
+            if (start < chunk.Length)
+                result.Add(chunk[start..]);
+        }
+
         return result;
+    }
+
+    private static string StripSemanticSuffix(string morph)
+    {
+        if (morph.EndsWith("-T", StringComparison.Ordinal) ||
+            morph.EndsWith("-P", StringComparison.Ordinal) ||
+            morph.EndsWith("-L", StringComparison.Ordinal))
+        {
+            return morph[..^2];
+        }
+        return morph;
     }
 }

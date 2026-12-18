@@ -8,7 +8,7 @@ public static class GreekNormalizer
     private static readonly HashSet<char> GreekPunctuation =
     [
         '.', ',', ';', ':', '·', ';', '—', '–', '-', '(', ')', '[', ']', '{', '}',
-        '"', '\'', '’', '‘', '«', '»', '“', '”', '!', '?', '†', '⸂', '⸃', '⸀', '⸁',
+        '"', '\'', '’', '‘', '᾿', '᾽', 'ʼ', '«', '»', '“', '”', '!', '?', '†', '⸂', '⸃', '⸀', '⸁',
         '⸄', '⸅', '¶', '/', '\\', '*'
     ];
 
@@ -113,7 +113,7 @@ public static class GreekNormalizer
     private static bool IsBoundaryPunctuation(char c)
     {
         // Keep internal elision apostrophe only if inside word; boundary punctuation gets split
-        return GreekPunctuation.Contains(c) && c != '\'' && c != '’'
+        return GreekPunctuation.Contains(c) && c != '\'' && c != '’' && c != '᾿' && c != '᾽' && c != 'ʼ'
             || c is '(' or ')' or '[' or ']' or '«' or '»' or '"' or '“' or '”' or ',' or '.' or ';' or '·' or ';' or ':' or '!' or '?' or '—' or '–';
     }
 }

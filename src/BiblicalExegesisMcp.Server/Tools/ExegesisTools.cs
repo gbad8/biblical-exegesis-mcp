@@ -89,4 +89,101 @@ public sealed class ExegesisTools
         var blocks = await _repository.ParseVerseRangeAsync(parsedRef, resolvedEdition, include_variants, ct);
         return MarkdownFormatter.FormatParsedVerses(parsedRef, resolvedEdition, include_variants, blocks);
     }
+
+    [McpServerTool(Name = "diff_editions")]
+    [Description("Compara duas edições textuais em um capítulo ou livro inteiro, listando apenas os versículos onde há divergência (ex: Família 35 vs TR em '1Jo 5' ou '1Jo', F35 vs NA28 em 'Mc 16', ou MT/Qere vs Ketiv em 'Gn 27').")]
+    public async Task<string> DiffEditionsAsync(
+        [Description("Escopo em PT ou EN: livro inteiro ('1Jo', 'Jud', 'Mt'), capítulo ('1Jo 5', 'Mc 16', 'Gn 27') ou faixa ('Jo 1:1-18').")] string scope,
+        [Description("Primeira edição (opcional — padrão: 'f35' no NT, 'mt' no AT). NT: 'f35', 'tr', 'byz', 'na28', 'sbl'. AT: 'mt', 'ketiv'.")] string? edition_a = null,
+        [Description("Segunda edição (opcional — padrão: 'tr' no NT, 'ketiv' no AT). NT: 'f35', 'tr', 'byz', 'na28', 'sbl'. AT: 'mt', 'ketiv'.")] string? edition_b = null,
+        [Description("Se true (padrão), ignora diferenças puramente ortográficas/acentuação/nu móvel para focar em variantes reais.")] bool ignore_orthography = true,
+        [Description("Máximo de versículos divergentes por página (1 a 100, padrão 50).")] int limit = 50,
+        [Description("Deslocamento para paginação (padrão 0).")] int offset = 0,
+        CancellationToken ct = default)
+    {
+        var (parsedScope, error) = ReferenceParser.ParseScope(scope);
+        if (error is not null || parsedScope is null)
+            return $"Escopo inválido: {error}";
+
+        var edA = ReferenceParser.ParseEdition(edition_a, parsedScope.Book.IsOldTestament ? Domain.Models.BibleEdition.Mt : Domain.Models.BibleEdition.F35);
+        var edB = ReferenceParser.ParseEdition(edition_b, parsedScope.Book.IsOldTestament ? Domain.Models.BibleEdition.Ketiv : Domain.Models.BibleEdition.Tr);
+
+        if (edA == edB)
+            return $"As duas edições informadas são idênticas (`{edA}`). Escolha duas edições diferentes (ex: `f35` e `tr`, ou `f35` e `na28`).";
+
+        var result = await _repository.DiffEditionsAsync(parsedScope, edA, edB, ignore_orthography, limit, offset, ct);
+        return MarkdownFormatter.FormatEditionDiff(result, limit, offset);
+    }
+
+    [McpServerTool(Name = "search_cooccurrences")]
+    [Description("Encontra versículos (ou janelas de ±N versículos no mesmo capítulo) onde 2 ou 3 códigos Strong ou lemas aparecem juntos (ex: 'G5485, G4102' para χάρις + πίστις, ou 'H2617, H0571' para חֶסֶד + אֱמֶת).")]
+    public async Task<string> SearchCooccurrencesAsync(
+        [Description("2 ou 3 códigos Strong ou lemas separados por vírgula (ex: 'G5485, G4102' ou 'H2617, H0571').")] string strong_codes,
+        [Description("Edição textual (opcional — padrão automático: 'f35' no NT, 'mt' no AT).")] string? edition = null,
+        [Description("Filtro opcional por livro em PT ou EN (ex: 'Rom', 'Ef', 'Sl', 'Is').")] string? book = null,
+        [Description("Janela de proximidade em versículos no mesmo capítulo: 0 (mesmo versículo — padrão) até 3.")] int window_verses = 0,
+        [Description("Máximo de passagens por página (1 a 50, padrão 30).")] int limit = 30,
+        [Description("Deslocamento para paginação (padrão 0).")] int offset = 0,
+        CancellationToken ct = default)
+    {
+        var terms = (strong_codes ?? string.Empty)
+            .Split([',', ';', '+'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        try
+        {
+            var result = await _repository.SearchCooccurrencesAsync(terms, edition, book, window_verses, limit, offset, ct);
+            return MarkdownFormatter.FormatCooccurrences(result, limit, offset);
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Erro de parâmetro: {ex.Message}";
+        }
+    }
+
+    [McpServerTool(Name = "search_morphology")]
+    [Description("Busca ocorrências por padrão morfológico no NT (Robinson) ou no AT (OSHM/TEHMC). Aceita códigos parciais ('V-APM', 'V-2AA', 'HVhp', 'Vqw', 'AV') ou descrições em português ('imperativo aoristo passivo', 'hiphil perfeito', 'wayyiqtol', 'peal particípio').")]
+    public async Task<string> SearchMorphologyAsync(
+        [Description("Código morfológico parcial/wildcard ('V-APM', 'N-GSF', 'HVhp', 'Vqw') ou descrição em PT/EN ('imperativo aoristo passivo', 'hiphil perfeito', 'wayyiqtol').")] string pattern,
+        [Description("Filtro opcional por código Strong ou lema (ex: 'H7725', 'G0025', 'שוב').")] string? strong_or_lemma = null,
+        [Description("Filtro opcional por livro em PT ou EN (ex: 'Rom', 'Ef', 'Is', 'Dn').")] string? book = null,
+        [Description("Edição textual (opcional — padrão automático: 'f35' no NT, 'mt' no AT).")] string? edition = null,
+        [Description("Ocorrências por página (1 a 100, padrão 30).")] int limit = 30,
+        [Description("Deslocamento para paginação (padrão 0).")] int offset = 0,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            var result = await _repository.SearchMorphologyAsync(pattern, strong_or_lemma, book, edition, limit, offset, ct);
+            return MarkdownFormatter.FormatMorphSearch(result, limit, offset);
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Erro de parâmetro: {ex.Message}";
+        }
+    }
+
+    [McpServerTool(Name = "vocabulary_stats")]
+    [Description("Estatísticas lexicais de um livro ou capítulo (AT ou NT): total de palavras, densidade lexical, vocabulário mais frequente (com opção de excluir palavras funcionais) ou hapax legomena (palavras que ocorrem 1 única vez no Testamento ou no livro).")]
+    public async Task<string> VocabularyStatsAsync(
+        [Description("Escopo em PT ou EN: livro ('1Ti', 'Jud', 'Rom', 'Sl') ou capítulo ('Jo 1', 'Is 53', 'Sl 23').")] string scope,
+        [Description("Modo: 'top' (mais frequentes — padrão), 'hapax_testament' (1 única vez em todo o NT ou AT) ou 'hapax_book' (1 única vez neste escopo).")] string mode = "top",
+        [Description("Edição textual (opcional — padrão automático: 'f35' no NT, 'mt' no AT).")] string? edition = null,
+        [Description("No modo 'top', se true (padrão) exclui artigos, conjunções, preposições e pronomes básicos para destacar o vocabulário teológico.")] bool exclude_function_words = true,
+        [Description("Quantidade de termos retornados (1 a 100, padrão 30).")] int limit = 30,
+        CancellationToken ct = default)
+    {
+        var (parsedScope, error) = ReferenceParser.ParseScope(scope);
+        if (error is not null || parsedScope is null)
+            return $"Escopo inválido: {error}";
+
+        try
+        {
+            var result = await _repository.GetVocabularyStatsAsync(parsedScope, mode, edition, exclude_function_words, limit, ct);
+            return MarkdownFormatter.FormatVocabularyStats(result);
+        }
+        catch (ArgumentException ex)
+        {
+            return $"Erro de parâmetro: {ex.Message}";
+        }
+    }
 }

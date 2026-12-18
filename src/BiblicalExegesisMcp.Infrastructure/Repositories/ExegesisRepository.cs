@@ -37,7 +37,7 @@ internal sealed class HealthCountsRow
     public int Ot { get; set; }
 }
 
-public sealed class ExegesisRepository
+public sealed partial class ExegesisRepository
 {
     private readonly NpgsqlDataSource _dataSource;
 

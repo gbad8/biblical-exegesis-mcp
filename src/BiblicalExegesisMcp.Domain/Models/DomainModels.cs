@@ -46,6 +46,21 @@ public sealed record BibleReference(
         : $"{Book.NameEn} {Chapter}:{StartVerse}-{EndVerse}";
 }
 
+public sealed record BibleScope(
+    BibleBook Book,
+    short? Chapter,
+    short? StartVerse,
+    short? EndVerse)
+{
+    public string DisplayPt => Chapter is null
+        ? Book.NamePt
+        : StartVerse is null
+            ? $"{Book.NamePt} {Chapter}"
+            : StartVerse == EndVerse
+                ? $"{Book.NamePt} {Chapter}:{StartVerse}"
+                : $"{Book.NamePt} {Chapter}:{StartVerse}-{EndVerse}";
+}
+
 public sealed record StrongCodeParts(
     string StrongCode,
     string BaseStrongCode,
@@ -151,6 +166,10 @@ public sealed class NtToken
     public bool InNa28 { get; set; }
     public bool InSbl { get; set; }
     public string? VariantNote { get; set; }
+    /// <summary>
+    /// In-memory spelling variants parsed from TAGNT column 7 for deterministic F35 alignment during ETL.
+    /// </summary>
+    public List<string> SpellingVariants { get; set; } = [];
 }
 
 public sealed class OtToken
@@ -321,3 +340,74 @@ public sealed record ParsedVerseBlock(
     IReadOnlyList<VerseTokenView> Tokens,
     VerseEditionComparison? Comparison,
     IReadOnlyList<string> MasoreticNotes);
+
+public sealed record EditionDiffVerse(
+    short Chapter,
+    short Verse,
+    string TextA,
+    string TextB,
+    string DiffSummary);
+
+public sealed record EditionDiffResult(
+    BibleScope Scope,
+    BibleEdition EditionA,
+    BibleEdition EditionB,
+    bool IgnoreOrthography,
+    int TotalVersesAnalyzed,
+    int TotalDivergentVerses,
+    IReadOnlyList<EditionDiffVerse> DivergentVerses);
+
+public sealed record ResolvedSearchTerm(
+    string RawInput,
+    string DisplayLabel,
+    string? BaseStrongCode,
+    string? ExactStrongCode,
+    string? LemmaNormalized,
+    bool IsHebrew);
+
+public sealed record CooccurrenceMatch(
+    string BookNamePt,
+    short Chapter,
+    short StartVerse,
+    short EndVerse,
+    string HighlightedPassage,
+    IReadOnlyList<string> MatchedDetails);
+
+public sealed record CooccurrenceResult(
+    IReadOnlyList<ResolvedSearchTerm> Terms,
+    BibleEdition Edition,
+    bool IsOldTestament,
+    int WindowVerses,
+    int TotalMatches,
+    IReadOnlyList<BookCountRow> BookDistribution,
+    IReadOnlyList<CooccurrenceMatch> Matches);
+
+public sealed record MorphSearchResult(
+    string OriginalPattern,
+    string FilterExplanation,
+    string? ResolvedStrongLabel,
+    BibleEdition Edition,
+    bool IsOldTestament,
+    int TotalMatches,
+    IReadOnlyList<BookCountRow> BookDistribution,
+    IReadOnlyList<WordOccurrenceContext> Items);
+
+public sealed class VocabularyEntryRow
+{
+    public string StrongCode { get; set; } = string.Empty;
+    public string Lemma { get; set; } = string.Empty;
+    public string? Transliteration { get; set; }
+    public string? PosCode { get; set; }
+    public string? ShortGloss { get; set; }
+    public int ScopeCount { get; set; }
+    public int TestamentCount { get; set; }
+}
+
+public sealed record VocabularyStatsResult(
+    BibleScope Scope,
+    string Mode,
+    BibleEdition Edition,
+    bool ExcludeFunctionWords,
+    int TotalTokens,
+    int DistinctLemmas,
+    IReadOnlyList<VocabularyEntryRow> Entries);

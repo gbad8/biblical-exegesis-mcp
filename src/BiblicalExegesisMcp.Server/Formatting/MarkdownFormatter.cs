@@ -5,7 +5,7 @@ using BiblicalExegesisMcp.Domain.References;
 
 namespace BiblicalExegesisMcp.Server.Formatting;
 
-public static class MarkdownFormatter
+public static partial class MarkdownFormatter
 {
     public static string FormatLookupStrong(
         LookupStrongResult result,
@@ -369,9 +369,12 @@ public static class MarkdownFormatter
                 foreach (var t in block.Tokens)
                 {
                     var strongDisplay = FormatStrongCell(t);
-                    var morphDisplay = t.AlignmentStatus == "untagged_f35_variant"
-                        ? "*Variante exclusiva F35 (sem etiqueta automática)*"
-                        : RobinsonMorphDecoder.FormatWithCode(t.MorphCode);
+                    var morphDisplay = t.AlignmentStatus switch
+                    {
+                        "untagged_f35_variant" => "*Variante exclusiva F35 (sem etiqueta automática)*",
+                        "unambiguous_lemma_only" => "*Lema confirmado; morfologia não inferida*",
+                        _ => RobinsonMorphDecoder.FormatWithCode(t.MorphCode)
+                    };
 
                     sb.AppendLine(
                         $"| {t.WordPosition} | **{EscapePipe(t.SurfaceForm)}** | `{EscapePipe(t.Transliteration ?? "—")}` | {EscapePipe(t.Lemma ?? "—")} | {strongDisplay} | {EscapePipe(morphDisplay)} | {EscapePipe(t.ContextualGloss ?? "—")} |");

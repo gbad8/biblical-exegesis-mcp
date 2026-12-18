@@ -32,23 +32,41 @@ O objetivo do projeto é conectar clientes de IA (Gemini, Antigravity, Gemini CL
 - *"Liste todas as ocorrências de `H1254` (בָּרָא) em Gênesis no Texto Massorético com forma destacada e análise OSHM."*
 - *"Mostre todas as ocorrências de `G0026` (ἀγάπη) em 1 Coríntios na Família 35 ou no Textus Receptus."*
 
-### 5. Estudos intertestamentários compostos (AT + NT)
+### 5. Comparação textual entre tradições e Qere/Ketiv (`diff_editions`)
+- *"Compare 1 João 5 inteiro entre Família 35 e Textus Receptus, ignorando diferenças puramente ortográficas."*
+- *"Mostre todas as divergências entre Família 35 e NA28 em Mateus 1."*
+- *"Compare a leitura Qere (TM) com o texto consonantal Ketiv em Gênesis 27."*
+
+### 6. Busca de co-ocorrência temática (`search_cooccurrences`)
+- *"Onde `χάρις` (`G5485`) e `πίστις` (`G4102`) aparecem juntas em Romanos?"*
+- *"Encontre todos os versículos em Salmos onde `חֶסֶד` (`H2617`) e `אֶמֶת` (`H0571`) ocorrem juntas (ou em uma janela de ±2 versículos)."*
+
+### 7. Busca morfológica avançada (`search_morphology`)
+- *"Liste todos os verbos no imperativo aoristo passivo em Romanos."*
+- *"Encontre todas as ocorrências do verbo `שׁוּב` (`H7725`) no binyan Hiphil em Isaías."*
+- *"Busque particípios perfeitos passivos (`V-RPP`) em Efésios ou verbos *wayyiqtol* em Gênesis 1."*
+
+### 8. Estatísticas lexicais e *Hapax Legomena* (`vocabulary_stats`)
+- *"Quais são todos os *hapax legomena* do NT que aparecem em 1 Timóteo?"*
+- *"Liste os 20 lemas mais frequentes em João 1 (excluindo artigos, conjunções e preposições) e a densidade lexical do capítulo."*
+
+### 9. Estudos intertestamentários compostos (AT + NT)
 - *"Compare `H2617` (חֶסֶד) no BDB com `G1656` (ἔλεος) e `G5485` (χάρις) no Abbott-Smith, analisando Salmos 23:6 no Texto Massorético e Efésios 2:8–9 na Família 35."*
 
 ---
 
 ## Fontes de Dados Abertas e Atribuição (100% Livres)
 
-Todo o corpus (16 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.Etl/datasets.json)) é ingerido via `COPY` binário em ~31s:
+Todo o corpus (16 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.Etl/datasets.json)) é ingerido via `COPY` binário em ~36s:
 
 | Escopo | Dataset | Volume Ingerido | Fonte / Licença |
 | :---: | :--- | :---: | :--- |
-| **AT** | **STEPBible `TAHOT`** (4 arquivos: Gen–Mal) | 305.634 palavras (39 livros, WLC/Leningrado, Qere/Ketiv e variantes) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
+| **AT** | **STEPBible `TAHOT`** (4 arquivos: Gen–Mal) | 306.943 tokens (39 livros, WLC/Leningrado + 1.309 leituras *Ketiv* materializadas) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
 | **AT** | **OpenScriptures `BrownDriverBriggs.xml` + `LexicalIndex.xml`** | 12.297 verbetes BDB completos + raízes + TWOT | [openscriptures/HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) (Domínio Público / CC BY 4.0) |
 | **AT** | **OpenScriptures `HebrewStrong.xml`** | 8.674 verbetes Strong Hebraico/Aramaico | [openscriptures/HebrewLexicon](https://github.com/openscriptures/HebrewLexicon) (Domínio Público / CC BY 4.0) |
 | **AT** | **STEPBible `TBESH`** *(somente metadados CC BY 4.0)* | 11.682 códigos `dStrong`, glosas e transliterações | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
-| **NT** | **Família 35 (`f35` — Padrão NT)** | 7.954 versos / 139.854 tokens (`98,33%` alinhados deterministicamente sem alucinação) | [eBible.org (`grcf35`)](https://ebible.org/find/details.php?id=grcf35) |
-| **NT** | **STEPBible `TAGNT`** (Mat–Jhn + Act–Rev) | 142.095 tokens (`TR`, `Byz`, `NA28`, `SBL`, `WH`, `Treg`, `Tyn`) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
+| **NT** | **Família 35 (`f35` — Padrão NT)** | 7.954 versos / 140.258 tokens (`99,81%` Strong/lema e `99,74%` morfologia determinística, zero alucinação) | [eBible.org (`grcf35`)](https://ebible.org/find/details.php?id=grcf35) |
+| **NT** | **STEPBible `TAGNT`** (Mat–Jhn + Act–Rev) | 145.593 tokens (`TR`, `Byz`, `NA28`, `SBL`, `WH`, `Treg`, `Tyn` com variantes de substituição materializadas) | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
 | **NT** | **STEPBible `TBESG` & `TFLSJ`** | 11.035 entradas TBESG + 10.957 verbetes LSJ | [STEPBible/STEPBible-Data](https://github.com/STEPBible/STEPBible-Data) (CC BY 4.0) |
 | **NT** | **Abbott-Smith TEI XML** | 5.896 verbetes (acepções, sinônimos e equivalentes LXX) | [translatable-exegetical-tools/Abbott-Smith](https://github.com/translatable-exegetical-tools/Abbott-Smith) |
 | **NT** | **Strong's Greek XML** | 5.624 verbetes originais de Strong | [morphgnt/strongs-dictionary-xml](https://github.com/morphgnt/strongs-dictionary-xml) |
@@ -65,6 +83,10 @@ Todo o corpus (16 fontes versionadas em [datasets.json](src/BiblicalExegesisMcp.
 | **`search_lemma`** | `query`, `fuzzy=true`, `limit=15`, `testament="all"` | Busca em Hebraico/Aramaico (sem niqqud/cantilação + raízes), Grego (sem diacríticos + `ς→σ`), transliteração e glosas EN com `pg_trgm`. |
 | **`word_occurrences`** | `lemma_or_strong`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Concordância no AT (`mt` padrão, `ketiv`, `all`) ou no NT (`f35` padrão, `tr`, `byz`, `na28`, `sbl`, `all`), com contexto em negrito e morfologia em português. |
 | **`parse_verse`** | `reference`, `edition=auto`, `include_variants=true` | Análise palavra por palavra para os **66 livros** (PT/EN, até 30 versos): **OSHM/TEHMC** + Notas Massoréticas/Qere-Ketiv no AT; **Robinson** + comparação **F35/TR/Byz/NA28** no NT. |
+| **`diff_editions`** | `scope`, `edition_a=auto`, `edition_b=auto`, `ignore_orthography=true`, `limit=50`, `offset=0` | Compara livro, capítulo ou faixa entre quaisquer duas tradições (`f35`, `tr`, `byz`, `na28`, `sbl` no NT; `mt` vs `ketiv` no AT), destacando apenas versículos com divergências reais. |
+| **`search_cooccurrences`** | `terms`, `window_verses=0`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Busca 2–3 Strongs ou lemas que ocorrem juntos no mesmo versículo (`0`) ou em uma janela de `±1..3` versículos, com ambos os termos em negrito. |
+| **`search_morphology`** | `pattern`, `lemma_or_strong=null`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Busca por código Robinson/OSHM (`V-APM`, `HVhp`) ou descrição gramatical em PT/EN (`"imperativo aoristo passivo"`, `"hiphil perfeito"`, `"wayyiqtol"`). |
+| **`vocabulary_stats`** | `scope`, `mode="top"`, `edition=auto`, `exclude_function_words=true`, `limit=50` | Estatísticas lexicais (densidade, total de palavras, lemas distintos), vocabulário mais frequente e **hapax legomena** (`hapax_testament` e `hapax_book`). |
 
 ---
 
@@ -89,7 +111,7 @@ cp .env.example .env
 # 1. Subir PostgreSQL 17
 docker compose up -d db
 
-# 2. Rodar ETL completo (66 livros: AT TM + NT Grego em ~31s)
+# 2. Rodar ETL completo (66 livros: AT TM + NT Grego em ~36s)
 docker compose --profile etl run --rm --build etl
 
 # 3. Subir servidor MCP em http://localhost:8080/mcp
@@ -99,7 +121,7 @@ docker compose up -d --build mcp-server
 curl http://localhost:8080/health
 ```
 
-### Testes Unitários em Container (60 testes xUnit)
+### Testes Unitários em Container (79 testes xUnit)
 
 ```bash
 docker build -f Dockerfile.test -t biblical-exegesis-mcp-tests . && docker run --rm biblical-exegesis-mcp-tests

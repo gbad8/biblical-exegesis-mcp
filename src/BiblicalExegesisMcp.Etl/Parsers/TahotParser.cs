@@ -13,6 +13,14 @@ public static partial class TahotParser
     [GeneratedRegex(@"^(?<book>[1-3]?[A-Za-z]{2,4})\.(?<ch>\d+)\.(?<v>\d+)(?:\((?<hebref>[^)]+)\))?#(?<pos>\d+)=(?<src>[^\t\s]+)$", RegexOptions.Compiled)]
     private static partial Regex TahotIdRegex();
 
+    // Matches TAHOT Column 6 Ketiv meaning variant: K= tzei.dah (צֵידָה\׃) "food" (H6720\H9016=HNcbsa)
+    [GeneratedRegex(@"K=\s*(?<translit>[^\s(]+)\s*\((?<heb>[^)]+)\)\s*""(?<gloss>[^""]*)""\s*\((?<strongmorph>[^)]+)\)", RegexOptions.Compiled)]
+    private static partial Regex TahotKetivMeaningRegex();
+
+    // Matches TAHOT Column 7 Ketiv orthographic variant: L= הַוְצֵ֣א ¦ ;K= הוֹצֵא
+    [GeneratedRegex(@"K=\s*(?<heb>[^;¦]+)", RegexOptions.Compiled)]
+    private static partial Regex TahotKetivSpellingRegex();
+
     /// <summary>
     /// Streams tokens from a STEPBible TAHOT TSV file without loading the entire file into memory
     /// (critical for staying well within 1 GB RAM limits on Oracle Cloud E2.1.Micro).
@@ -111,7 +119,162 @@ public static partial class TahotParser
                 InKetiv = inKetiv,
                 VariantNote = variantNote
             };
+
+            // Materialize the embedded Ketiv reading for Q(K) and Q(k) rows so Ketiv comparisons
+            // and Ketiv verse parsing display the actual consonantal text rather than omitting the word.
+            if (primarySourceChar == 'Q')
+            {
+                var ketivToken = TryBuildKetivToken(
+                    book.BookId, chapter, verse, hebrewRef, wordPos, subPosTracker,
+                    surfaceForm, puncAfter, primaryStrong, affixes, lemma, morphCol, lang,
+                    meaningVar, spellingVar);
+                if (ketivToken is not null)
+                    yield return ketivToken;
+            }
         }
+    }
+
+    private static OtToken? TryBuildKetivToken(
+        short bookId,
+        short chapter,
+        short verse,
+        string? hebrewRef,
+        short wordPos,
+        Dictionary<(short BookId, short Chapter, short Verse, short WordPos), short> subPosTracker,
+        string qereSurface,
+        string? qerePuncAfter,
+        StrongCodeParts? qereStrong,
+        string[] qereAffixes,
+        string? qereLemma,
+        string? qereMorph,
+        string qereLang,
+        string meaningVar,
+        string spellingVar)
+    {
+        var key = (bookId, chapter, verse, wordPos);
+
+        if (!string.IsNullOrWhiteSpace(meaningVar))
+        {
+            var m = TahotKetivMeaningRegex().Match(meaningVar);
+            if (m.Success)
+            {
+                var (kSurface, kSegmented, kPunc) = HebrewNormalizer.CleanTahotSurface(m.Groups["heb"].Value);
+                if (!HebrewNormalizer.ContainsHebrew(kSurface))
+                    return null;
+
+                var sm = m.Groups["strongmorph"].Value.Trim();
+                var eqIdx = sm.IndexOf('=');
+                var strongPart = eqIdx > 0 ? sm[..eqIdx].Trim() : sm;
+                var morphPart = eqIdx > 0 ? NullIfEmpty(sm[(eqIdx + 1)..].Trim()) : qereMorph;
+
+                var (kStrong, kAffixes) = ParseKetivStrongs(strongPart);
+                var effectiveStrong = kStrong ?? qereStrong;
+                var effectiveLemma = (effectiveStrong?.BaseStrongCode == qereStrong?.BaseStrongCode) ? qereLemma : null;
+                var effectiveLang = OshmMorphDecoder.IsAramaic(morphPart) ? "arc" : qereLang;
+
+                subPosTracker.TryGetValue(key, out var nextSub);
+                subPosTracker[key] = (short)(nextSub + 1);
+
+                return new OtToken
+                {
+                    BookId = bookId,
+                    Chapter = chapter,
+                    Verse = verse,
+                    HebrewRef = hebrewRef,
+                    WordPosition = wordPos,
+                    SubPosition = nextSub,
+                    SurfaceForm = kSurface,
+                    SegmentedForm = kSegmented,
+                    SurfaceNormalized = HebrewNormalizer.NormalizeHebrew(kSurface),
+                    PunctuationAfter = kPunc ?? qerePuncAfter,
+                    Transliteration = NullIfEmpty(m.Groups["translit"].Value.Trim()),
+                    ContextualGloss = NullIfEmpty(m.Groups["gloss"].Value.Trim()),
+                    StrongCode = effectiveStrong?.StrongCode,
+                    BaseStrongCode = effectiveStrong?.BaseStrongCode,
+                    PrefixSuffixStrongs = kAffixes.Length > 0 ? kAffixes : qereAffixes,
+                    Lemma = effectiveLemma,
+                    LemmaNormalized = HebrewNormalizer.NormalizeHebrew(effectiveLemma),
+                    MorphCode = morphPart,
+                    Language = effectiveLang,
+                    SourceType = "K",
+                    InMt = false,
+                    InKetiv = true,
+                    VariantNote = $"Ketiv (texto consonantal) | Qere: {qereSurface}"
+                };
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(spellingVar))
+        {
+            var m = TahotKetivSpellingRegex().Match(spellingVar);
+            if (m.Success)
+            {
+                var (kSurface, kSegmented, kPunc) = HebrewNormalizer.CleanTahotSurface(m.Groups["heb"].Value);
+                if (!HebrewNormalizer.ContainsHebrew(kSurface))
+                    return null;
+
+                subPosTracker.TryGetValue(key, out var nextSub);
+                subPosTracker[key] = (short)(nextSub + 1);
+
+                return new OtToken
+                {
+                    BookId = bookId,
+                    Chapter = chapter,
+                    Verse = verse,
+                    HebrewRef = hebrewRef,
+                    WordPosition = wordPos,
+                    SubPosition = nextSub,
+                    SurfaceForm = kSurface,
+                    SegmentedForm = kSegmented,
+                    SurfaceNormalized = HebrewNormalizer.NormalizeHebrew(kSurface),
+                    PunctuationAfter = kPunc ?? qerePuncAfter,
+                    Transliteration = null,
+                    ContextualGloss = null,
+                    StrongCode = qereStrong?.StrongCode,
+                    BaseStrongCode = qereStrong?.BaseStrongCode,
+                    PrefixSuffixStrongs = qereAffixes,
+                    Lemma = qereLemma,
+                    LemmaNormalized = HebrewNormalizer.NormalizeHebrew(qereLemma),
+                    MorphCode = qereMorph,
+                    Language = qereLang,
+                    SourceType = "K",
+                    InMt = false,
+                    InKetiv = true,
+                    VariantNote = $"Ketiv (ortografia consonantal) | Qere: {qereSurface}"
+                };
+            }
+        }
+
+        return null;
+    }
+
+    private static (StrongCodeParts? Primary, string[] Affixes) ParseKetivStrongs(string strongPart)
+    {
+        var beforeBackslash = strongPart.Split('\\', 2)[0];
+        var parts = beforeBackslash.Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+        StrongCodeParts? primary = null;
+        var affixes = new List<string>();
+
+        foreach (var part in parts)
+        {
+            var clean = part.Trim('{', '}', ' ');
+            var parsed = StrongCodeNormalizer.TryNormalize(clean, 'H');
+            if (parsed is null)
+                continue;
+
+            bool isGrammarPrefix = int.TryParse(parsed.BaseStrongCode.AsSpan(1), out var num) && num >= 9000;
+            if (primary is null && !isGrammarPrefix)
+            {
+                primary = parsed;
+            }
+            else
+            {
+                affixes.Add(parsed.StrongCode);
+            }
+        }
+
+        return (primary, affixes.Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
     }
 
     private static string? BuildVariantNote(string sourceType, string meaningVar, string spellingVar)

@@ -11,6 +11,61 @@ public static partial class ReferenceParser
     [GeneratedRegex(@"^\s*(?<book>(?:[1-3]\s*|I{1,3}\s+)?[\p{L}\.]+(?:\s+[\p{L}]+)*?)\s*[\.\s]\s*(?<ch>\d{1,3})\s*[:\.,v]\s*(?<v1>\d{1,3})(?:\s*[-–—]\s*(?<v2>\d{1,3}))?\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
     private static partial Regex RefRegex();
 
+    // Matches book + chapter without verse, e.g. "Mt 1", "1Jo 5", "Sl 22", "1 Coríntios 13"
+    [GeneratedRegex(@"^\s*(?<book>(?:[1-3]\s*|I{1,3}\s+)?[\p{L}\.]+(?:\s+[\p{L}]+)*?)\s*[\.\s]\s*(?<ch>\d{1,3})\s*$", RegexOptions.Compiled | RegexOptions.IgnoreCase)]
+    private static partial Regex BookChapterRegex();
+
+    /// <summary>
+    /// Parses a scope accepting a whole book ("1Jo", "1Ti", "Jud"), a single chapter ("Mt 1", "1Jo 5", "Sl 22"),
+    /// or a verse/range ("Jo 1:1-18") for analytics tools like diff_editions and vocabulary_stats.
+    /// </summary>
+    public static (BibleScope? Scope, string? Error) ParseScope(string? input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return (null, "Escopo vazio. Exemplos válidos: '1Jo', '1Jo 5', 'Mt 1', '1Ti', 'Sl 23', 'Jo 1:1-18'.");
+
+        var trimmed = input.Trim();
+
+        // 1. Try verse or verse range (without the 30-verse limit for analytics)
+        var refMatch = RefRegex().Match(trimmed);
+        if (refMatch.Success)
+        {
+            var book = BibleBookCatalog.FindByAlias(refMatch.Groups["book"].Value);
+            if (book is null)
+                return (null, $"Livro bíblico não reconhecido: '{refMatch.Groups["book"].Value}'.");
+
+            var ch = short.Parse(refMatch.Groups["ch"].Value);
+            var v1 = short.Parse(refMatch.Groups["v1"].Value);
+            var v2 = refMatch.Groups["v2"].Success ? short.Parse(refMatch.Groups["v2"].Value) : v1;
+            if (ch <= 0 || v1 <= 0 || v2 < v1)
+                return (null, $"Referência inválida: '{input}'.");
+
+            return (new BibleScope(book, ch, v1, v2), null);
+        }
+
+        // 2. Try book + chapter
+        var chMatch = BookChapterRegex().Match(trimmed);
+        if (chMatch.Success)
+        {
+            var book = BibleBookCatalog.FindByAlias(chMatch.Groups["book"].Value);
+            if (book is null)
+                return (null, $"Livro bíblico não reconhecido: '{chMatch.Groups["book"].Value}'.");
+
+            var ch = short.Parse(chMatch.Groups["ch"].Value);
+            if (ch <= 0)
+                return (null, $"Capítulo inválido em '{input}'.");
+
+            return (new BibleScope(book, ch, null, null), null);
+        }
+
+        // 3. Try whole book
+        var wholeBook = BibleBookCatalog.FindByAlias(trimmed);
+        if (wholeBook is not null)
+            return (new BibleScope(wholeBook, null, null, null), null);
+
+        return (null, $"Escopo não reconhecido: '{input}'. Informe um livro ('1Jo', '1Ti', 'Rom'), capítulo ('Mt 1', 'Sl 22') ou faixa ('Jo 1:1-18').");
+    }
+
     public static (BibleReference? Reference, string? Error) Parse(string? input)
     {
         if (string.IsNullOrWhiteSpace(input))
