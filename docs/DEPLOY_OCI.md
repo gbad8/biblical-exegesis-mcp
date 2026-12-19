@@ -105,17 +105,46 @@ Copie a chave `MCP_API_KEY` do seu `.env` (`grep ^MCP_API_KEY .env`):
 }
 ```
 
-### Gemini Web
+### Gemini Web (OAuth 2.1 + PKCE nativo)
 - **URL do servidor MCP:** `https://meu-exegesis.duckdns.org/mcp`
-- **Cabeçalho (se o conector permitir):** `Authorization: Bearer SUA_MCP_API_KEY`
-- **Se o conector web aceitar apenas a URL (sem cabeçalho):** defina `ALLOW_QUERY_API_KEY=true` no `.env`, rode `./scripts/deploy-oci.sh --skip-git`, e use:
-  `https://meu-exegesis.duckdns.org/mcp?api_key=SUA_MCP_API_KEY`
-  *(O Caddy remove automaticamente o `api_key` dos logs de acesso.)*
+- O Gemini Web detecta automaticamente os metadados OAuth 2.1 (`/.well-known/oauth-protected-resource/mcp`), faz *Dynamic Client Registration* (`/oauth/register`) e abre a tela de **Entrar / Criar Conta** do seu servidor (`/oauth/authorize`).
+- Controle o modo de cadastro no `.env` via `OAUTH_REGISTRATION_MODE` (`open`, `invite_only` ou `closed`).
+
+### Se a VM já usa Nginx na porta 80/443 (em vez do Caddy em container)
+Garanta que o bloco `server` do Nginx também encaminha `/.well-known/` e `/oauth/` para `http://127.0.0.1:8080`:
+```nginx
+    location /.well-known/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /oauth/ {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
 
 ---
 
-## 5. Manutenção do Dia a Dia
+## 5. Gestão de Usuários, Auditoria e Manutenção
 
+- **Ver usuários cadastrados e ranking de uso:**
+  ```bash
+  ./scripts/users-oci.sh list
+  ./scripts/users-oci.sh stats
+  ./scripts/users-oci.sh recent 30
+  ```
+- **Bloquear / revogar um usuário ou criar convite (`invite_only`):**
+  ```bash
+  ./scripts/users-oci.sh disable usuario@exemplo.com
+  ./scripts/users-oci.sh invite-create ESTUDO2026 20 "Grupo Bíblico"
+  ```
 - **Atualizar o servidor após um `git push`:**
   ```bash
   ./scripts/deploy-oci.sh

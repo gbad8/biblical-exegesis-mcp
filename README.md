@@ -154,7 +154,7 @@ docker compose up -d --build mcp-server
 curl http://localhost:8080/health
 ```
 
-### Testes Unitários em Container (92 testes xUnit)
+### Testes Unitários em Container (94 testes xUnit)
 
 ```bash
 docker build -f Dockerfile.test -t biblical-exegesis-mcp-tests . && docker run --rm biblical-exegesis-mcp-tests
@@ -175,6 +175,7 @@ docker logs greek-nt-tunnel 2>&1 | grep -oE 'https://[a-z0-9-]+\.trycloudflare\.
 ## Deploy na Oracle Cloud Always Free (OCI — VM `E2.1.Micro` 1 GB RAM ou `Ampere A1`)
 
 O projeto vem pronto para produção 24/7 na VM **Always Free de 1 GB de RAM** (consumo real medido: **~196 MiB de RAM** total e **380 MB de disco**), com:
+- **OAuth 2.1 + PKCE nativo (RFC 9728 / 8414 / 7591):** compatível nativamente com o **Gemini Web**, com cadastro de usuários (`open`, `invite_only` ou `closed`), rotação de refresh token, auditoria de uso por usuário no PostgreSQL e gestão via [users-oci.sh](scripts/users-oci.sh) (mantendo `MCP_API_KEY` em paralelo para `Antigravity` / `Gemini CLI`).
 - **Rate Limiting nativo** por IP (`RATE_LIMIT_PER_MINUTE=60`, resposta `429` imediata) + `ForwardedHeaders` + hardening no [Caddyfile](Caddyfile) (redação de tokens nos logs + TLS Let's Encrypt automático).
 - **Imagens multi-arch (`amd64`/`arm64`) no GHCR** via [.github/workflows/docker-publish.yml](.github/workflows/docker-publish.yml) — a VM de 1 GB só baixa imagens prontas em ~15s, sem precisar compilar `.NET`.
 - **Scripts prontos:** [setup-oci.sh](scripts/setup-oci.sh) (swap 2 GB, Docker, firewall 80/443, `.env` + DuckDNS cron), [deploy-oci.sh](scripts/deploy-oci.sh) e [backup-db.sh](scripts/backup-db.sh).

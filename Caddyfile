@@ -34,6 +34,15 @@
         reverse_proxy mcp-server:8080
     }
 
+    # OAuth 2.1 + PKCE discovery and authorization endpoints (RFC 9728 / RFC 8414 / RFC 7591)
+    handle /.well-known/* {
+        reverse_proxy mcp-server:8080
+    }
+
+    handle /oauth/* {
+        reverse_proxy mcp-server:8080
+    }
+
     # MCP Streamable HTTP / SSE endpoint — disable response buffering for streaming
     handle /mcp* {
         reverse_proxy mcp-server:8080 {

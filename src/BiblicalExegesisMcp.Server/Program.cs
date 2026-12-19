@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using BiblicalExegesisMcp.Infrastructure.Database;
 using BiblicalExegesisMcp.Infrastructure.Repositories;
+using BiblicalExegesisMcp.Server.Auth;
 using BiblicalExegesisMcp.Server.Middleware;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
@@ -13,15 +14,28 @@ var builder = WebApplication.CreateBuilder(args);
 var dataSource = PostgresConnectionFactory.CreateDataSource(
     builder.Configuration.GetConnectionString("Postgres"));
 
+var oauthOptions = OAuthOptions.FromConfiguration(builder.Configuration);
+
 builder.Services.AddSingleton<NpgsqlDataSource>(dataSource);
 builder.Services.AddSingleton<ExegesisRepository>();
+builder.Services.AddSingleton(oauthOptions);
+builder.Services.AddSingleton<IOAuthRepository, OAuthRepository>();
 
-// Trust reverse-proxy headers from Caddy / Cloudflare on internal Docker network
+// Trust reverse-proxy headers from Nginx / Caddy / Cloudflare on internal Docker network
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
+});
+
+// CORS for OAuth 2.1 discovery & token endpoints (browser/inspector MCP clients)
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("oauth-cors", policy =>
+        policy.AllowAnyOrigin()
+              .WithMethods("GET", "POST", "OPTIONS")
+              .AllowAnyHeader());
 });
 
 // Built-in ASP.NET Core 10 per-IP rate limiting (zero external dependencies, negligible RAM)
@@ -55,6 +69,21 @@ builder.Services.AddRateLimiter(options =>
             QueueLimit = 0
         });
     });
+
+    options.AddPolicy("oauth-strict", httpContext =>
+    {
+        if (rateLimitPerMinute <= 0)
+            return RateLimitPartition.GetNoLimiter("disabled");
+
+        var clientIp = httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter($"oauth:{clientIp}", _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Min(20, Math.Max(10, rateLimitPerMinute)),
+            Window = TimeSpan.FromMinutes(1),
+            QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+            QueueLimit = 0
+        });
+    });
 });
 
 builder.Services
@@ -63,7 +92,7 @@ builder.Services
         options.ServerInfo = new()
         {
             Name = "biblical-exegesis-mcp",
-            Version = "2.3.0"
+            Version = "2.4.0"
         };
     })
     .WithHttpTransport(options =>
@@ -75,9 +104,35 @@ builder.Services
 
 var app = builder.Build();
 
+// Ensure OAuth & usage audit tables exist on startup (idempotent — zero re-ETL needed!)
+try
+{
+    var oauthRepo = app.Services.GetRequiredService<IOAuthRepository>();
+    await oauthRepo.EnsureSchemaAsync();
+
+    if (!string.IsNullOrWhiteSpace(oauthOptions.BootstrapAdminEmail) &&
+        !string.IsNullOrWhiteSpace(oauthOptions.BootstrapAdminPassword))
+    {
+        var adminHash = OAuthCrypto.HashPassword(oauthOptions.BootstrapAdminPassword);
+        await oauthRepo.EnsureBootstrapAdminAsync(oauthOptions.BootstrapAdminEmail, "Administrador", adminHash);
+    }
+
+    if (!string.IsNullOrWhiteSpace(oauthOptions.BootstrapInviteCode))
+    {
+        await oauthRepo.EnsureBootstrapInviteAsync(oauthOptions.BootstrapInviteCode, "Convite inicial (.env)");
+    }
+}
+catch (Exception ex)
+{
+    app.Logger.LogWarning(ex, "Aviso ao inicializar tabelas OAuth no startup (tentará novamente nas requisições).");
+}
+
 app.UseForwardedHeaders();
+app.UseCors();
 app.UseRateLimiter();
 app.UseMiddleware<ApiKeyAuthMiddleware>();
+
+app.MapOAuthEndpoints();
 
 app.MapGet("/health/live", async (ExegesisRepository repo, CancellationToken ct) =>
 {
@@ -110,6 +165,8 @@ app.MapGet("/health", async (ExegesisRepository repo, CancellationToken ct) =>
         {
             status = ready ? "healthy" : "degraded_incomplete_data",
             database = status.DatabaseConnected,
+            oauthEnabled = oauthOptions.Enabled,
+            oauthRegistrationMode = oauthOptions.RegistrationMode,
             counts = new
             {
                 lexiconEntries = status.LexiconCount,
