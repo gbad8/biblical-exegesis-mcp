@@ -101,7 +101,7 @@ Para estudos estruturados que encadeiam múltiplas ferramentas em ordem rigorosa
 | **`word_occurrences`** | `lemma_or_strong`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Concordância no AT (`mt`, `ketiv`, `all`) ou NT (`f35`, `tr`, `byz`, `na28`, `sbl`, `all`), com contexto e morfologia em PT. |
 | **`parse_verse`** | `reference`, `edition=auto`, `include_variants=true` | Análise palavra por palavra para os **66 livros** (até 30 versos): **OSHM/TEHMC** + Qere/Ketiv/BHS no AT; **Robinson** + variantes **F35/TR/Byz/NA28** no NT. |
 | **`diff_editions`** | `scope`, `edition_a=auto`, `edition_b=auto`, `ignore_orthography=true`, `limit=50`, `offset=0` | Compara livro, capítulo ou faixa entre quaisquer duas tradições (`f35`/`tr`/`byz`/`na28`/`sbl` ou `mt`/`ketiv`), listando só versos divergentes. |
-| **`search_cooccurrences`** | `terms`, `window_verses=0`, `edition=auto`, `book=null`, `limit=30`, `offset=0` | Encontra 2–3 Strongs ou lemas juntos no mesmo versículo (`0`) ou em janela de `±1..3` versículos. |
+| **`search_cooccurrences`** | `strong_codes`, `edition=auto`, `book=null`, `window_verses=0`, `limit=30`, `offset=0` | Encontra 2–3 Strongs ou lemas juntos no mesmo versículo (`0`) ou em janela de `±1..3` versículos. |
 | **`search_morphology`** | `pattern`, `strong_or_lemma=null`, `book=null`, `edition=auto`, `limit=30`, `offset=0` | Busca por código Robinson/OSHM (`V-APM`, `HVhp`) ou descrição gramatical em PT/EN (`"imperativo aoristo passivo"`, `"hiphil perfeito"`, `"wayyiqtol"`). |
 | **`vocabulary_stats`** | `scope`, `mode="top"`, `edition=auto`, `exclude_function_words=true`, `limit=30` | Densidade lexical, vocabulário mais frequente e **hapax legomena** (`hapax_testament` e `hapax_book`). |
 | **`get_cross_references`** | `reference`, `min_votes=1`, `direction="all"`, `limit=20`, `include_original_text=true`, `edition=auto` | Referências cruzadas ranqueadas por votos (OpenBible/TSK), com filtro `ot_only`/`nt_only` e texto original (TM / F35 / TR). |
@@ -230,3 +230,14 @@ Adicione a URL `https://seu-dominio.duckdns.org/mcp` — o Gemini detecta os met
 }
 ```
 *(Para desenvolvimento local sem autenticação, use `http://localhost:8080/mcp` sem `headers`.)*
+
+---
+
+## Documentação Completa de Engenharia
+
+Para especificações aprofundadas, acesse a **[Central de Documentação (`docs/INDEX.md`)](docs/INDEX.md)**:
+
+- **Produto & Requisitos:** [Catálogo Resumido de Features](docs/product/FEATURES_OVERVIEW.md) · [Especificação Detalhada das 13 Tools e 5 Workflows](docs/product/FEATURES_DETAILED.md) · [Requisitos e 14 Casos de Uso](docs/product/REQUIREMENTS_AND_USE_CASES.md)
+- **Arquitetura & Dados:** [Arquitetura (C4 + Fluxos)](docs/architecture/ARCHITECTURE.md) · [Modelo de Dados (21 Tabelas)](docs/architecture/DATA_MODEL.md) · [Pipeline ETL & Licenças](docs/architecture/ETL_AND_DATASETS.md) · [ADRs (Decisões Técnicas)](docs/architecture/adr/README.md)
+- **Contratos, Segurança & Operação:** [Referência MCP & HTTP](docs/technical/MCP_AND_HTTP_REFERENCE.md) · [Segurança & OAuth 2.1](docs/technical/SECURITY_AND_OAUTH.md) · [Estratégia de Testes](docs/technical/TESTING_STRATEGY.md) · [Runbook Operacional](docs/operations/OPERATIONS_RUNBOOK.md)
+- **Governança:** [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [LICENSE](LICENSE)

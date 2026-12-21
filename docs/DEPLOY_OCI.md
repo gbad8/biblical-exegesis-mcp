@@ -3,6 +3,8 @@
 Este guia coloca o **Biblical Exegesis MCP Server** (13 tools + 5 prompts, 20 datasets abertos) no ar 24/7 com **URL HTTPS fixa e gratuita** na VM **Always Free da Oracle Cloud (`VM.Standard.E2.1.Micro` 1 GB RAM ou `Ampere A1`)**.
 
 > **Consumo real medido:** ~`196 MiB` de RAM total (`db` 125 MiB + `mcp-server` 53 MiB + `caddy` 18 MiB) e `380 MB` de disco — roda com folga na VM gratuita de 1 GB RAM.
+>
+> **Documentos complementares:** para operação contínua, backup/restore, topologia Nginx compartilhado e troubleshooting de incidentes reais, veja o **[Runbook Operacional](operations/OPERATIONS_RUNBOOK.md)**. Para detalhes de segurança e OAuth 2.1, veja **[Segurança e OAuth 2.1](technical/SECURITY_AND_OAUTH.md)**.
 
 ---
 
